@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "a31549aa-7930-43e5-ac5e-df856f495669",
+  "path": "orca-computer-use",
+  "path_key": "orca-computer-use",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

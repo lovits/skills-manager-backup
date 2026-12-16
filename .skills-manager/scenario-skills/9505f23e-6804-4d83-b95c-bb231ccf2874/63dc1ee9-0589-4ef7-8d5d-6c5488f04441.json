@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "scenario_id": "9505f23e-6804-4d83-b95c-bb231ccf2874",
+  "skill_id": "63dc1ee9-0589-4ef7-8d5d-6c5488f04441",
+  "sort_order": 10,
+  "tools": {
+    "antigravity": true,
+    "claude_code": true,
+    "codex": true,
+    "grok": true,
+    "pi": true,
+    "workbuddy": true
+  }
+}

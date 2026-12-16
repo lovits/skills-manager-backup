@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "620b16fb-63c3-4920-af99-8fede47abc4a",
+  "path": "humanizer-zh",
+  "path_key": "humanizer-zh",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "op7418/humanizer-zh/humanizer-zh",
+    "subpath": null,
+    "branch": null
+  }
+}

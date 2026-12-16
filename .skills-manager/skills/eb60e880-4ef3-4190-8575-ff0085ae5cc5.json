@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "eb60e880-4ef3-4190-8575-ff0085ae5cc5",
+  "path": "orca-cli",
+  "path_key": "orca-cli",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

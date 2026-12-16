@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "6581beb9-9b1d-4b0d-bf4e-13e5697e0bb3",
+  "path": "subagent-driven-development",
+  "path_key": "subagent-driven-development",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/obra/superpowers",
+    "subpath": "skills/subagent-driven-development",
+    "branch": null
+  }
+}

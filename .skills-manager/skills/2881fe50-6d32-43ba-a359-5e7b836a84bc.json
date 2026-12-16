@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "2881fe50-6d32-43ba-a359-5e7b836a84bc",
+  "path": "orchestration",
+  "path_key": "orchestration",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
