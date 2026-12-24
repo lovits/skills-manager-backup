@@ -5,9 +5,9 @@
   "sort_order": 3,
   "tools": {
     "antigravity": true,
-    "claude_code": true,
+    "claude_code": false,
     "codex": true,
-    "grok": true,
+    "grok": false,
     "pi": true,
     "workbuddy": true
   }

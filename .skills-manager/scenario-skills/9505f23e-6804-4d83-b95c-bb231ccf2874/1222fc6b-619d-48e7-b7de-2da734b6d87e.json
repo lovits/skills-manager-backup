@@ -7,7 +7,7 @@
     "antigravity": true,
     "claude_code": false,
     "codex": true,
-    "grok": true,
+    "grok": false,
     "pi": true,
     "workbuddy": true
   }
