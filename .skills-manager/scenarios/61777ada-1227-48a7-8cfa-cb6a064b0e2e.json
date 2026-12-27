@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "61777ada-1227-48a7-8cfa-cb6a064b0e2e",
+  "name": "小说创作",
+  "description": "中文小说与网文项目初始化、规划、写作、审查、看板全流程（9 个）",
+  "icon": "✍️",
+  "sort_order": 999
+}

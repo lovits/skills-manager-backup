@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "f3e2b989-5d11-4fbc-9c50-8d683e7f1733",
+  "name": "面经",
+  "description": "实时面试辅助、本人面经归档、他人面经提取与飞书专题复习（5 个）",
+  "icon": "💼",
+  "sort_order": 999
+}
