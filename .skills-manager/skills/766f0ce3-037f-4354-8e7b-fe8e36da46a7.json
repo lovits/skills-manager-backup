@@ -4,9 +4,7 @@
   "path": "chinese-novelist",
   "path_key": "chinese-novelist",
   "enabled": true,
-  "tags": [
-    "write"
-  ],
+  "tags": [],
   "source": {
     "type": "git",
     "ref": "https://github.com/PenglongHuang/chinese-novelist-skill",

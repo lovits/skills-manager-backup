@@ -4,9 +4,7 @@
   "path": "find-skills",
   "path_key": "find-skills",
   "enabled": true,
-  "tags": [
-    "Must"
-  ],
+  "tags": [],
   "source": {
     "type": "skillssh",
     "ref": "vercel-labs/skills/find-skills",

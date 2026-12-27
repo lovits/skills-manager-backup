@@ -4,9 +4,7 @@
   "path": "mineru",
   "path_key": "mineru",
   "enabled": true,
-  "tags": [
-    "pdf extractor"
-  ],
+  "tags": [],
   "source": {
     "type": "git",
     "ref": "https://github.com/opendatalab/MinerU",

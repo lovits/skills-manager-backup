@@ -4,9 +4,7 @@
   "path": "nature-figure",
   "path_key": "nature-figure",
   "enabled": true,
-  "tags": [
-    "Nature skills"
-  ],
+  "tags": [],
   "source": {
     "type": "git",
     "ref": "https://github.com/Yuan1z0825/nature-skills",

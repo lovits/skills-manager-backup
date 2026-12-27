@@ -4,10 +4,7 @@
   "path": "academic-paper-reviewer",
   "path_key": "academic-paper-reviewer",
   "enabled": true,
-  "tags": [
-    "Academical Research",
-    "academic research"
-  ],
+  "tags": [],
   "source": {
     "type": "git",
     "ref": "https://github.com/Imbad0202/academic-research-skills",

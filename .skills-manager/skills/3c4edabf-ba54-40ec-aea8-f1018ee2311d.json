@@ -4,9 +4,7 @@
   "path": "ckm_slides",
   "path_key": "ckm_slides",
   "enabled": true,
-  "tags": [
-    "UI-UX-PRO-MAX"
-  ],
+  "tags": [],
   "source": {
     "type": "git",
     "ref": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",

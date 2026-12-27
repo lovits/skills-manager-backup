@@ -4,9 +4,7 @@
   "path": "webnovel-learn",
   "path_key": "webnovel-learn",
   "enabled": true,
-  "tags": [
-    "write"
-  ],
+  "tags": [],
   "source": {
     "type": "git",
     "ref": "https://github.com/lingfengQAQ/webnovel-writer",

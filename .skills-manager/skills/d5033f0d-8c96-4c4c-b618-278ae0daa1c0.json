@@ -4,10 +4,7 @@
   "path": "deep-research",
   "path_key": "deep-research",
   "enabled": true,
-  "tags": [
-    "Academical Research",
-    "academic research"
-  ],
+  "tags": [],
   "source": {
     "type": "git",
     "ref": "https://github.com/Imbad0202/academic-research-skills",

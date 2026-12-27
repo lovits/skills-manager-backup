@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "03e13a61-8ce6-4eb6-87ac-084a6a2152e1",
+  "path": "last30",
+  "path_key": "last30",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

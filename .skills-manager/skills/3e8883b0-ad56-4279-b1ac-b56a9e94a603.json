@@ -4,9 +4,7 @@
   "path": "ckm_banner-design",
   "path_key": "ckm_banner-design",
   "enabled": true,
-  "tags": [
-    "UI-UX-PRO-MAX"
-  ],
+  "tags": [],
   "source": {
     "type": "git",
     "ref": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",

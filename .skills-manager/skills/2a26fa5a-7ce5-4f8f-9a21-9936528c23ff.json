@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "2a26fa5a-7ce5-4f8f-9a21-9936528c23ff",
+  "path": "agent-autoloop",
+  "path_key": "agent-autoloop",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
