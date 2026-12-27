@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "257578cb-0894-4e45-b95b-8c18dfaa57b3",
+  "name": "Agent 必装核心",
+  "description": "所有 Agent 通用的精简必装基线（找技能、方案追问、计划、排障、验证、审查、最小改动、文档读写与中文润色）",
+  "icon": "⭐",
+  "sort_order": 999
+}

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "3215a85b-3aa6-4a35-a5ce-d0174eb12b11",
+  "name": "日常工具",
+  "description": "文档读写、PPT 生成、中文润色、近期调研、提示词、自动化、浏览器与对话工具",
+  "icon": "🧰",
+  "sort_order": 999
+}

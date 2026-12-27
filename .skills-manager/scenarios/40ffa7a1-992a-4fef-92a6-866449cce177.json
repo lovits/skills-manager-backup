@@ -1,8 +1,0 @@
-{
-  "schema_version": 1,
-  "scenario_id": "40ffa7a1-992a-4fef-92a6-866449cce177",
-  "name": "求职与面经",
-  "description": "实时面试辅助、本人面经归档、他人面经提取与专题复习",
-  "icon": "💼",
-  "sort_order": 999
-}

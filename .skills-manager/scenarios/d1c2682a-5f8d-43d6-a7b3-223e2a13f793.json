@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "d1c2682a-5f8d-43d6-a7b3-223e2a13f793",
+  "name": "飞书",
+  "description": "飞书文档、表格、多维表格、日历、会议、IM、邮件、审批、OKR 等官方技能（24 个）",
+  "icon": "🏢",
+  "sort_order": 999
+}

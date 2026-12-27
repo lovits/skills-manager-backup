@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "eb9254eb-8ad8-437b-a86a-aa016e47a61e",
+  "name": "软件开发 · 原则与规范",
+  "description": "Ponytail 最小改动与审查规范、方案追问、领域建模、目标定义、CLI 与太初工作流",
+  "icon": "🧭",
+  "sort_order": 999
+}

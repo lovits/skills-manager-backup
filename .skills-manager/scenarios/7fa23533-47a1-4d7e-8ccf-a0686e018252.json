@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "7fa23533-47a1-4d7e-8ccf-a0686e018252",
+  "name": "前端",
+  "description": "UI/UX 设计系统、品牌视觉、横幅、前端界面样式与网页演示幻灯片",
+  "icon": "🎨",
+  "sort_order": 999
+}

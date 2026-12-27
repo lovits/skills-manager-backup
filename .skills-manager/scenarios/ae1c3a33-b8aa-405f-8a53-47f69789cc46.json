@@ -1,8 +1,0 @@
-{
-  "schema_version": 1,
-  "scenario_id": "ae1c3a33-b8aa-405f-8a53-47f69789cc46",
-  "name": "飞书办公套件",
-  "description": "飞书文档、表格、多维表格、日历、会议、IM、邮件、审批、OKR 等官方技能",
-  "icon": "🏢",
-  "sort_order": 999
-}
