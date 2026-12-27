@@ -8,8 +8,8 @@
   "source": {
     "type": "git",
     "ref": "https://github.com/Imbad0202/academic-research-skills",
-    "subpath": null,
-    "branch": null,
-    "revision": "96b59ed8bc5454e3409c4c475c612df37d47d083"
+    "subpath": "academic-paper",
+    "branch": "main",
+    "revision": "5eb1e98ca6b98bbf47069ef25896ec1c675ea070"
   }
 }

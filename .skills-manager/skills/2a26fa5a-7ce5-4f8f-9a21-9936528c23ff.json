@@ -6,9 +6,10 @@
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "local",
-    "ref": null,
-    "subpath": null,
-    "branch": null
+    "type": "git",
+    "ref": "https://github.com/KKKKhazix/agent-autoloop",
+    "subpath": "skills/agent-autoloop",
+    "branch": "main",
+    "revision": "809707dd8daffd827c8b77419e0d1cd0d8fdfc3c"
   }
 }
