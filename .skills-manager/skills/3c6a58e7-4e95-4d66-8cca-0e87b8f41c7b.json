@@ -11,6 +11,7 @@
     "type": "git",
     "ref": "https://github.com/lingfengQAQ/webnovel-writer",
     "subpath": "webnovel-writer/skills/webnovel-write",
-    "branch": null
+    "branch": null,
+    "revision": "773b59159bdbc457ff869f65bb76ec5524a6f7bb"
   }
 }

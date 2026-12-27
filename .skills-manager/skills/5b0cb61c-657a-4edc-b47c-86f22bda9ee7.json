@@ -11,6 +11,7 @@
     "type": "git",
     "ref": "https://github.com/Lum1104/Understand-Anything",
     "subpath": "understand-anything-plugin/skills/understand-diff",
-    "branch": null
+    "branch": null,
+    "revision": "865ea118445ac0455f96ad2b2af037663e428c1b"
   }
 }

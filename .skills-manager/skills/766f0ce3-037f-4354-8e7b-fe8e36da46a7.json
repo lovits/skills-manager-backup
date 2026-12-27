@@ -11,6 +11,7 @@
     "type": "git",
     "ref": "https://github.com/PenglongHuang/chinese-novelist-skill",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "15b6100ceb38b0cda3c0b8fc8934fa68da520cc7"
   }
 }

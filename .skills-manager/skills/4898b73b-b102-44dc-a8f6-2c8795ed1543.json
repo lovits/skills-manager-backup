@@ -11,6 +11,7 @@
     "type": "git",
     "ref": "https://github.com/mattpocock/skills",
     "subpath": "skills",
-    "branch": null
+    "branch": null,
+    "revision": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f"
   }
 }

@@ -11,6 +11,7 @@
     "type": "git",
     "ref": "https://github.com/addyosmani/agent-skills",
     "subpath": "skills/code-simplification",
-    "branch": null
+    "branch": null,
+    "revision": "702dac3bb2282d8c88c003acb15070e21331cd08"
   }
 }

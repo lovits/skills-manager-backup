@@ -11,6 +11,7 @@
     "type": "git",
     "ref": "https://github.com/anthropics/claude-plugins-official",
     "subpath": "external_plugins/telegram/skills/access",
-    "branch": null
+    "branch": null,
+    "revision": "c9308d8f85c0dd11919e9c9620743e5246980241"
   }
 }
