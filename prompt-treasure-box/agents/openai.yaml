@@ -1,0 +1,6 @@
+interface:
+  display_name: "Prompt 藏宝箱"
+  short_description: "按任务主动推荐提示词，并在项目收尾提炼可验证的复用规则"
+  default_prompt: "用 $prompt-treasure-box 按场景推荐提示词或提炼项目经验。"
+policy:
+  allow_implicit_invocation: true

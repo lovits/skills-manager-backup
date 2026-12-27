@@ -1,0 +1,4 @@
+interface:
+  display_name: "面经 · 本人归档"
+  short_description: "面试结束后采集信息并同步飞书真实面经、分类与专题文档。"
+  default_prompt: "使用 $mianjing-handoff 归档刚结束的面试并同步飞书资料。"

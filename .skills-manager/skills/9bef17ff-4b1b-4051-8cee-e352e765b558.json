@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "9bef17ff-4b1b-4051-8cee-e352e765b558",
+  "path": "mianjing-review",
+  "path_key": "mianjing-review",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

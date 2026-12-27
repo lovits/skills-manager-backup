@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "3d115d57-b51a-4f79-a504-f1e80def5320",
+  "path": "lark-doc",
+  "path_key": "lark-doc",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

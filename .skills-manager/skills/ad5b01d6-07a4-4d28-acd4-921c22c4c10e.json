@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "ad5b01d6-07a4-4d28-acd4-921c22c4c10e",
+  "path": "mianjing-handoff",
+  "path_key": "mianjing-handoff",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

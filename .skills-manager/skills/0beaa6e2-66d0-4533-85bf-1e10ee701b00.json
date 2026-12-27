@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "0beaa6e2-66d0-4533-85bf-1e10ee701b00",
+  "path": "mianjing-capture",
+  "path_key": "mianjing-capture",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

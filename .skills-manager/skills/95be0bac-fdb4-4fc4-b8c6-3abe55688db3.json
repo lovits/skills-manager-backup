@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "95be0bac-fdb4-4fc4-b8c6-3abe55688db3",
+  "path": "codex-with-chatgpt",
+  "path_key": "codex-with-chatgpt",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

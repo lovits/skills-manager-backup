@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "8b141ab1-0fd9-4963-814c-801d7e515c75",
+  "path": "xiaohongshu-tools-v1-3",
+  "path_key": "xiaohongshu-tools-v1-3",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

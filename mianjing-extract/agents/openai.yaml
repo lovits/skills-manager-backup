@@ -1,0 +1,4 @@
+interface:
+  display_name: "面经 · 他人提取"
+  short_description: "提取他人面经并按简历筛选、去重分类，更新飞书高频面试题库"
+  default_prompt: "使用 $mianjing-extract 把这批他人面经去重分类并更新飞书高频题目文档。"

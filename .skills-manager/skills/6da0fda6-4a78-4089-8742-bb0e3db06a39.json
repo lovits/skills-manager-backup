@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "6da0fda6-4a78-4089-8742-bb0e3db06a39",
+  "path": "taichu-fix-workflow",
+  "path_key": "taichu-fix-workflow",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

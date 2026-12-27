@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "d671edb4-2ebc-4056-a992-9d1bd0e60871",
+  "path": "lark-sheets",
+  "path_key": "lark-sheets",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

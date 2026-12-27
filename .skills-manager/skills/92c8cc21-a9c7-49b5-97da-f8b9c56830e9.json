@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "92c8cc21-a9c7-49b5-97da-f8b9c56830e9",
+  "path": "arxiv-reader",
+  "path_key": "arxiv-reader",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

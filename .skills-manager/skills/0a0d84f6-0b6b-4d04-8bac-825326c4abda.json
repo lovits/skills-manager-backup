@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "0a0d84f6-0b6b-4d04-8bac-825326c4abda",
+  "path": "lark-meeting",
+  "path_key": "lark-meeting",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

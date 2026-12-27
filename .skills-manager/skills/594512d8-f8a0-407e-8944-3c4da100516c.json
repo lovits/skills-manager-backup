@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "594512d8-f8a0-407e-8944-3c4da100516c",
+  "path": "lark-slides",
+  "path_key": "lark-slides",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "9c554672-f023-4910-a526-33f18cbaf550",
+  "path": "humanizer-academic-zh",
+  "path_key": "humanizer-academic-zh",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

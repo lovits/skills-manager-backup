@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "4f058366-1b37-4eb8-9d7d-0d3f541aa8d8",
+  "path": "prompt-treasure-box",
+  "path_key": "prompt-treasure-box",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

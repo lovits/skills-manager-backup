@@ -1,0 +1,4 @@
+interface:
+  display_name: "面经"
+  short_description: "按面试阶段与整理目标，统一调用面经采集、归档和复习技能"
+  default_prompt: "使用 $mianjing 根据我的要求处理这次面试或这批面经。"

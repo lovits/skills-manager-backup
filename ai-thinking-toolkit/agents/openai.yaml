@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI 提问与思考工具箱"
+  short_description: "用最小方法组合完成问题澄清、学习研究、方案求解、决策验证与行动复盘"
+  default_prompt: "使用 $ai-thinking-toolkit 帮我澄清真正的问题，并选择最小且有效的思考方法。"

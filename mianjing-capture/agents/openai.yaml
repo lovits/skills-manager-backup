@@ -1,0 +1,4 @@
+interface:
+  display_name: "面经 · 实时回答"
+  short_description: "依据简历与飞书资料，生成简洁自然、可口述的面试答案。"
+  default_prompt: "使用 $mianjing-capture 按简历和飞书资料回答面试官问题。"

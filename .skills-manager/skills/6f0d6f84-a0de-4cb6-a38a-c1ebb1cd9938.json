@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "6f0d6f84-a0de-4cb6-a38a-c1ebb1cd9938",
+  "path": "lark-markdown",
+  "path_key": "lark-markdown",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

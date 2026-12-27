@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "f6d4690b-c15d-4e37-b5cf-c8b9807ead20",
+  "path": "lark-drive",
+  "path_key": "lark-drive",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
