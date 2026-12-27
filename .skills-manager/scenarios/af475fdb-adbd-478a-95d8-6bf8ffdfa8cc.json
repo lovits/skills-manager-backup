@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "af475fdb-adbd-478a-95d8-6bf8ffdfa8cc",
+  "name": "软件开发与工程",
+  "description": "Superpowers 开发流程、Ponytail 代码规范审查、方案追问、CLI 与工作流",
+  "icon": "💻",
+  "sort_order": 999
+}

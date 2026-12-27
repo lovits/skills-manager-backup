@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "8c645042-6381-40ff-9526-4d97414ae291",
+  "name": "学术研究与论文",
+  "description": "Nature 科研写作与评审套件、Academic Research 检索/写作/审稿流水线",
+  "icon": "📚",
+  "sort_order": 999
+}

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "78097e4c-1268-47d4-b52a-7260c4e7850d",
+  "name": "自动化与浏览器",
+  "description": "后台自动化中台、Orca 多代理编排、电脑操控与浏览器操作",
+  "icon": "🤖",
+  "sort_order": 999
+}

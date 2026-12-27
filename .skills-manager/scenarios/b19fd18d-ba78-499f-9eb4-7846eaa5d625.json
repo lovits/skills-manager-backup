@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "b19fd18d-ba78-499f-9eb4-7846eaa5d625",
+  "name": "文档、提示词与日常工具",
+  "description": "PDF/Office 处理、书转技能、中文润色、近期调研、提示词与生活对话",
+  "icon": "🧰",
+  "sort_order": 999
+}

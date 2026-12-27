@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "5ad98338-04ec-48b0-897c-25f0caac7b40",
+  "name": "PPT 与演示文稿",
+  "description": "网页幻灯片、杂志风/瑞士风版式与 SVG→PPTX 演示文稿生成",
+  "icon": "📊",
+  "sort_order": 999
+}
