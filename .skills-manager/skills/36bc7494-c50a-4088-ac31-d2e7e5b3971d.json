@@ -6,9 +6,10 @@
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "local",
-    "ref": null,
-    "subpath": null,
-    "branch": null
+    "type": "git",
+    "ref": "https://github.com/larksuite/cli",
+    "subpath": "skills/lark-wiki",
+    "branch": null,
+    "revision": "c1a2a8afdbabd612be2294feb862a0f8277203f4"
   }
 }

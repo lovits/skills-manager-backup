@@ -6,9 +6,10 @@
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "local",
-    "ref": null,
+    "type": "git",
+    "ref": "https://github.com/virgiliojr94/book-to-skill",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "ef3421a7a25f858c45e86119afc33eaba158de8e"
   }
 }

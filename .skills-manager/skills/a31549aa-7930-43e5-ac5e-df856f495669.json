@@ -6,9 +6,10 @@
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "local",
-    "ref": null,
-    "subpath": null,
-    "branch": null
+    "type": "git",
+    "ref": "https://github.com/stablyai/orca",
+    "subpath": "skills/orca-computer-use",
+    "branch": null,
+    "revision": "27aa7a4a86c19c5e2c50202576b9c076c1a9f42f"
   }
 }

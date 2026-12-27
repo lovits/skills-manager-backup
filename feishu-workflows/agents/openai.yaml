@@ -1,4 +1,0 @@
-interface:
-  display_name: "飞书工作流"
-  short_description: "通过官方飞书 MCP 处理文档、知识库、消息、日历和多维表格"
-  default_prompt: "使用飞书工作流处理我的飞书任务，并在写入前说明目标和影响。"

@@ -6,9 +6,10 @@
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "local",
-    "ref": null,
-    "subpath": null,
-    "branch": null
+    "type": "git",
+    "ref": "https://github.com/officecli/officecli",
+    "subpath": "skills/officecli",
+    "branch": null,
+    "revision": "c2ec612938db94b17c8b8d658c6af012a0acc72b"
   }
 }

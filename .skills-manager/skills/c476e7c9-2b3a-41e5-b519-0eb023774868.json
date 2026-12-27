@@ -6,9 +6,10 @@
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "local",
-    "ref": null,
-    "subpath": null,
-    "branch": null
+    "type": "git",
+    "ref": "https://github.com/citrolabs/ego-lite",
+    "subpath": "skills/ego-browser",
+    "branch": null,
+    "revision": "98d33c9de9d3a3d5dcfe1fe9cea64c8cf0feb29f"
   }
 }

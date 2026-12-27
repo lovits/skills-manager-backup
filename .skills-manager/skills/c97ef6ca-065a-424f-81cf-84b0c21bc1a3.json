@@ -8,9 +8,10 @@
     "pdf extractor"
   ],
   "source": {
-    "type": "local",
-    "ref": null,
-    "subpath": null,
-    "branch": null
+    "type": "git",
+    "ref": "https://github.com/opendatalab/mineru",
+    "subpath": "skills/mineru",
+    "branch": null,
+    "revision": "61a9969cc6090da503be4c00dd91b761ae31cad3"
   }
 }

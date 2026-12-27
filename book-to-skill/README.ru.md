@@ -4,16 +4,19 @@
 
 <h1 align="center">book-to-skill</h1>
 
+<p align="center"><strong>Вперёд за пределы книг. От человеческого знания к измеримым Agent Skills.</strong></p>
+
 <p align="center">
   <a href="README.md">English</a> ·
   <a href="README.ru.md"><strong>Русский</strong></a> ·
-  <a href="README.zh-CN.md">简体中文</a>
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a>
 </p>
 
 
 > **Актуальность перевода.** Источник истины — [английский README](README.md). Этот перевод может отставать от `master`.  
-> Синхронизирован с EN на коммите [`903d102`](https://github.com/virgiliojr94/book-to-skill/commit/903d102fe8f67ea0fe3db7bea85eec7d8b505967) (2026-08-14).  
-> Чтобы увидеть drift: `git log 903d102..master -- README.md`
+> Синхронизирован с EN на коммите [`125ee21`](https://github.com/virgiliojr94/book-to-skill/commit/125ee21) (2026-12-08).  
+> Чтобы увидеть drift: `git log 125ee21..master -- README.md`
 
 <p align="center">
 <strong>Превратите любую техническую книгу, папку документов или набор источников в единый agent skill — чтобы изучать, ссылаться и использовать в GitHub Copilot CLI, Amp, Claude Code, Hermes Agent или OpenCode, OpenClaw.</strong></p>
@@ -44,14 +47,14 @@
 </p>
 
 <p align="center">
-  <strong>В 24×–51× меньше токенов</strong>, чем «залить книгу в контекст», чтобы ответить на один вопрос — на реальных книгах (<a href="docs/performance.md#the-discovery-loop-tax">как меряли</a>).
+  <strong>Компилируйте книги и документацию в структурированные skills для агентов, которые подгружаются по запросу.</strong>
 </p>
 
 **Как это работает, в 3 шага:**
 
-1. **Укажите** файл, папку или glob — `/book-to-skill ./my-book.pdf`
+1. **Укажите** файл или папку на диске, режим файла без MCP — `/book-to-skill ./my-book.pdf`
 2. **Дистилляция** в skill — frameworks, decision rules, anti-patterns, per-chapter files. Структура, не «краткий пересказ».
-3. **Агент грузит on demand** — `/my-book replication` читает нужную главу и отвечает по реальному содержимому, без галлюцинаций.
+3. **Агент грузит on demand** — `/my-book replication` читает нужную главу и отвечает по тексту главы, которую загрузил. Точность ответов пока не измерена.
 
 ---
 
@@ -68,7 +71,7 @@
 
 **book-to-skill превращает книгу в structured skill, который агент подгружает по запросу.**
 
-После установки: `/your-book-slug replication` — агент читает нужную главу и отвечает из текста. Без галлюцинаций и копания в PDF.
+После установки: `/your-book-slug replication` — агент читает нужную главу и отвечает из текста главы. Без копания в PDF.
 
 Работает с хостами open [Agent Skills](https://github.com/agentskills/agentskills) — GitHub Copilot CLI, Amp, Claude Code, Hermes Agent и OpenCode, OpenClaw (общий формат `SKILL.md`).
 ---
@@ -77,13 +80,13 @@
 
 `/book-to-skill your-book.pdf` (или путь к папке, шаблон файлов либо их список) по умолчанию создаёт одну копию skill в общей пользовательской директории `~/.agents/skills/<slug>/`. Её напрямую находят Copilot CLI, Amp, Codex, OpenCode и OpenClaw с каталогом состояния по умолчанию. OpenCode также читает собственную директорию `~/.config/opencode/skills/<slug>/`; если задан нестандартный `OPENCLAW_STATE_DIR`, для OpenClaw следует использовать `skills/` в активном каталоге состояния. При запуске в Claude Code конвертер пытается создать символьную ссылку `~/.claude/skills/<slug>/` и проверяет её чтением: если проверка не прошла, об этом сообщается в отчёте. Hermes Agent не сканирует общую директорию; его личные skills размещаются по категориям в `${HERMES_HOME:-$HOME/.hermes}/skills/<category>/<slug>/`. Управляемые директории OpenClaw и OpenCode, а также директории проекта можно выбрать явно:
 
-| File | Purpose | Size |
-|------|---------|------|
-| `SKILL.md` | Core mental models + chapter index | ~4,000 tokens |
-| `chapters/ch01-*.md` … | Одна глава on-demand | ~1,000 tokens each |
-| `glossary.md` | Ключевые термины + refs | ~1,500 tokens |
-| `patterns.md` | Techniques, algorithms, patterns | ~2,000 tokens |
-| `cheatsheet.md` | Decision tables / quick rules | ~1,000 tokens |
+| File | Purpose |
+|------|---------|
+| `SKILL.md` | Core mental models + chapter index |
+| `chapters/ch01-*.md` … | Одна глава on-demand |
+| `glossary.md` | Ключевые термины + refs |
+| `patterns.md` | Techniques, algorithms, patterns |
+| `cheatsheet.md` | Decision tables / quick rules |
 
 **Chapter files on-demand** — не жрут skill budget, пока не спросите тему.
 
@@ -104,7 +107,7 @@
 
 ## 🧾 Цена цикла поиска
 
-PDF-агент не просто читает — *навигирует*: ToC, backtrack, re-process каждый ход. book-to-skill платит structuring cost **один раз** при конверсии — **24×–51×** меньше токенов.
+PDF-агент не просто читает — *навигирует*: ToC, backtrack, re-process каждый ход. book-to-skill платит structuring cost **один раз** при конверсии — меньше токенов на запрос, чем при загрузке всей книги в контекст (сторона «dump» посчитана на двух реальных книгах; для book-to-skill принято ~5 000 токенов, не измерено, поэтому соотношение — оценка; см. docs/performance.md).
 
 📊 **Методика → [docs/performance.md](docs/performance.md#the-discovery-loop-tax)**
 
