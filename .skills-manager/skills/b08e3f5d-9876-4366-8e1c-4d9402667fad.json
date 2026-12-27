@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "b08e3f5d-9876-4366-8e1c-4d9402667fad",
+  "path": "ego-browser",
+  "path_key": "ego-browser",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/citrolabs/ego-lite",
+    "subpath": "skills/ego-browser",
+    "branch": null,
+    "revision": "98d33c9de9d3a3d5dcfe1fe9cea64c8cf0feb29f"
+  }
+}

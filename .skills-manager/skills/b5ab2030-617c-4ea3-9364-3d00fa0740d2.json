@@ -6,9 +6,10 @@
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "local",
-    "ref": null,
-    "subpath": null,
-    "branch": null
+    "type": "git",
+    "ref": "https://github.com/hugohe3/ppt-master",
+    "subpath": "skills/ppt-master",
+    "branch": "main",
+    "revision": "5dbe3a2cd13697d61d062cc7f2fe8850e4fb3444"
   }
 }

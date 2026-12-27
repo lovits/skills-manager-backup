@@ -1,14 +1,16 @@
 {
   "schema_version": 1,
   "skill_id": "03e13a61-8ce6-4eb6-87ac-084a6a2152e1",
+  "name": "last30",
   "path": "last30",
   "path_key": "last30",
   "enabled": true,
   "tags": [],
   "source": {
-    "type": "local",
-    "ref": null,
-    "subpath": null,
-    "branch": null
+    "type": "git",
+    "ref": "https://github.com/mvanhorn/last30days-skill",
+    "subpath": "skills/last30days",
+    "branch": "main",
+    "revision": "d95277f2d684b4004383158cd71772e82dfd5cdb"
   }
 }

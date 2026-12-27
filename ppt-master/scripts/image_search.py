@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Web image search CLI.
 
-Sister tool to ``image_gen.py``: instead of generating an image from a
-prompt, this searches openly-licensed image providers and downloads a
-single best match.
+Sister tool to ``image_gen.py``: search openly-licensed providers, either
+download one metadata-ranked original or prepare a thumbnail-only visual
+shortlist and defer originals until ``--promote`` or ``--promote-batch``.
 
 Workflow:
     1. Build an :class:`ImageSearchRequest` from CLI args.
@@ -15,9 +15,13 @@ Workflow:
        - Strict mode: when ``--strict-no-attribution`` is set, ask only
          for ``no-attribution-only`` matches and fail if none can be
          downloaded.
-    3. Download the chosen image into ``--output``.
-    4. Append a record to ``image_sources.json`` (the single source of
-       truth for downstream credit rendering).
+    3. Best-only mode downloads the chosen original into ``--output``.
+       Thumbnail mode saves provider previews and stops for visual selection.
+    4. Best-only / promotion appends a record to ``image_sources.json``
+       (the single source of truth for downstream credit rendering).
+
+Direct URLs use the same license tiers when supplied with explicit terms.
+See references/image-searcher.md for selection and on-slide attribution.
 
 Examples:
     # Default: zero-config, quality-first across allowed licenses
@@ -34,6 +38,10 @@ Examples:
     python3 scripts/image_search.py "executive meeting" \
         --filename team.jpg --provider pexels \
         --orientation landscape -o projects/demo/images
+
+    # Promote reviewed candidates and reconcile their query rows
+    python3 scripts/image_search.py --promote-batch selections.json \
+        --batch projects/demo/images/image_queries.json -o projects/demo/images
 """
 
 from __future__ import annotations
@@ -43,12 +51,18 @@ import concurrent.futures
 import importlib
 import json
 import os
+import re
+import shutil
 import sys
 import tempfile
 import threading
+import warnings
+from contextlib import redirect_stdout
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
+from urllib.parse import urlsplit
 
 import requests
 
@@ -57,17 +71,25 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from console_encoding import configure_utf8_stdio  # noqa: E402
+from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 from config import load_prefixed_env_file  # noqa: E402
-from image_backends.backend_common import download_image  # noqa: E402
+from image_backends.backend_common import download_image, save_image_bytes  # noqa: E402
 from image_sources.provider_common import (  # noqa: E402
     AssetCandidate,
     ImageSearchRequest,
+    LICENSE_TIER_ATTRIBUTION_REQUIRED,
+    LICENSE_TIER_NO_ATTRIBUTION,
     USER_AGENT,
     build_attribution_text,
+    classify_license,
     ensure_json_parent,
+    missing_required_terms,
+    normalize_license_name,
     score_candidate,
+    score_review_candidate,
 )
+from public_http import validate_url  # noqa: E402
+from svg_write_guard import directory_write_lock  # noqa: E402
 
 configure_utf8_stdio()
 
@@ -98,21 +120,33 @@ ORIENTATION_CHOICES = ("any", "landscape", "portrait", "square")
 # rows in flight without hammering any single free provider. Set to 1 to
 # restore strict one-at-a-time pacing.
 DEFAULT_SEARCH_CONCURRENCY = 3
+DEFAULT_CANDIDATE_PAGE_SIZE = 8
 
 SEARCH_STATUS_PENDING = "Pending"
 SEARCH_STATUS_SOURCED = "Sourced"
 SEARCH_STATUS_FAILED = "Failed"
+SEARCH_STATUS_NEEDS_SELECTION = "Needs-Selection"
 SEARCH_STATUS_NEEDS_MANUAL = "Needs-Manual"
 SEARCH_VALID_STATUSES = {
     SEARCH_STATUS_PENDING,
     SEARCH_STATUS_SOURCED,
     SEARCH_STATUS_FAILED,
+    SEARCH_STATUS_NEEDS_SELECTION,
     SEARCH_STATUS_NEEDS_MANUAL,
 }
-# A row reaching `Needs-Manual` after the full provider/stage chain is terminal
-# (see image-searcher.md §8); only Pending/Failed rows are retried on re-run.
+# Selection and manual rows are terminal until the agent promotes a candidate
+# or materially changes the query; only Pending/Failed rows auto-retry.
 SEARCH_RETRYABLE_STATUSES = {SEARCH_STATUS_PENDING, SEARCH_STATUS_FAILED}
 SEARCH_REQUIRED_ITEM_FIELDS = ("filename", "query", "status")
+SEARCH_FAILURE_NO_MATCH = "no-match"
+SEARCH_FAILURE_RETRYABLE = "retryable"
+_CANDIDATE_SELECTION_OUTPUT_FIELDS = (
+    "review_sheet",
+    "candidate_count",
+    "candidate_total",
+    "has_more_candidates",
+    "next_candidate_page",
+)
 
 _WEAK_REQUIRED_TERM_PARTS = frozenset({
     "ancient town",
@@ -183,6 +217,41 @@ def _parse_required_terms(raw: object) -> tuple[str, ...]:
     return tuple(terms)
 
 
+def _parse_query_variants(raw: object) -> tuple[str, ...]:
+    """Parse optional material query variants while preserving order."""
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        values = [raw]
+    elif isinstance(raw, (list, tuple)):
+        values = list(raw)
+    else:
+        raise ValueError("query_variants must be a string or list of strings")
+
+    variants: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("query_variants items must be non-empty strings")
+        normalized = value.strip()
+        key = normalized.casefold()
+        if key not in seen:
+            seen.add(key)
+            variants.append(normalized)
+    return tuple(variants)
+
+
+def _search_request_variants(
+    request: ImageSearchRequest,
+) -> list[ImageSearchRequest]:
+    """Expand one intent into explicit provider queries without duplicates."""
+    queries = _parse_query_variants((request.query, *request.query_variants))
+    return [
+        replace(request, query=query, query_variants=())
+        for query in queries
+    ]
+
+
 def _warn_weak_required_terms(required_terms: tuple[str, ...]) -> None:
     """Warn when required_terms contain generic category words.
 
@@ -232,52 +301,198 @@ def _is_keyed_provider_unconfigured(provider_name: str, exc: Exception) -> bool:
     return "API_KEY" in str(exc)
 
 
+@dataclass
+class SearchDownloadResult:
+    """Carry one search result without collapsing no-match and retryable failures."""
+
+    candidate: Optional[AssetCandidate] = None
+    provider_name: Optional[str] = None
+    stage: Optional[str] = None
+    actual_dimensions: Optional[tuple[int, int]] = None
+    staged_path: Optional[Path] = None
+    output_path: Optional[Path] = None
+    selection_required: bool = False
+    candidate_count: int = 0
+    candidate_total: int = 0
+    candidate_page: int = 1
+    has_more_candidates: bool = False
+    review_sheet: Optional[Path] = None
+    failure_kind: Optional[str] = None
+    error: Optional[str] = None
+
+
+class DownloadQualityError(ValueError):
+    """Signal a readable candidate that fails the requested image contract."""
+
+
+def _clear_candidate_selection_outputs(item: dict) -> None:
+    """Remove stale shortlist results while preserving query inputs."""
+    for field_name in _CANDIDATE_SELECTION_OUTPUT_FIELDS:
+        item.pop(field_name, None)
+
+
+def _mark_sourced(row: dict, source: dict) -> None:
+    """Clear review outputs without turning a direct URL into a provider pin."""
+    row["status"] = SEARCH_STATUS_SOURCED
+    row["license_tier"] = source["license_tier"]
+    if source["provider"] in PROVIDER_MODULES:
+        row["provider"] = source["provider"]
+    row.pop("last_error", None)
+    _clear_candidate_selection_outputs(row)
+
+
+def _load_query_row(path: Path, filename: str) -> tuple[dict, dict]:
+    """Match exactly once. The manifest loader rejects case-insensitive collisions."""
+    manifest = load_search_manifest(str(path))
+    for row in manifest["items"]:
+        if row["filename"] == filename:
+            return manifest, row
+    raise ValueError(f"no exact query row for {filename!r} in {path}. Check --filename and --batch.")
+
+
+def _query_for_download(path: Optional[Path], target: Path, sources: Path) -> dict:
+    """Resolve the row and its restrictions before fetching a selected original."""
+    if path is None:
+        return {}
+    if path.resolve() in {sources.resolve(), target.resolve()}:
+        raise ValueError("Use separate files for the query manifest, provenance and target image.")
+    _, row = _load_query_row(path, target.name)
+    return row
+
+
+def _reconcile_query(path: Path, source: dict) -> None:
+    """Re-read after the download so other rows keep their latest status."""
+    manifest, row = _load_query_row(path, source["filename"])
+    _mark_sourced(row, source)
+    save_search_manifest(str(path), manifest)
+    print(f"  query status updated: {path}", file=sys.stderr)
+
+
+def _is_pillow_decompression_error(exc: BaseException) -> bool:
+    """Recognize Pillow's safety exception without making Pillow a hard import."""
+    cls = type(exc)
+    return (
+        cls.__name__ == "DecompressionBombError"
+        and cls.__module__.startswith("PIL.")
+    )
+
+
+def _is_recoverable_image_error(exc: BaseException) -> bool:
+    """Return whether a provider/download/image failure can be reported cleanly."""
+    return isinstance(
+        exc,
+        (
+            requests.RequestException,
+            OSError,
+            RuntimeError,
+            SyntaxError,
+            ValueError,
+        ),
+    ) or _is_pillow_decompression_error(exc)
+
+
 def _try_provider(
     name: str,
     request: ImageSearchRequest,
     license_tier_filter: str,
-) -> Optional[list[AssetCandidate]]:
-    """Run one provider; print and swallow recoverable errors, return None
-    so the dispatcher can try the next provider."""
+    *,
+    provider_is_explicit: bool = False,
+) -> tuple[Optional[list[AssetCandidate]], Optional[str]]:
+    """Run one provider while preserving whether it errored or returned no rows.
+
+    An explicitly selected provider is required; a missing key is retryable
+    instead of an optional-provider skip.
+    """
     try:
         module = _load_provider(name)
-        return module.search(request, license_tier_filter=license_tier_filter)
+        return module.search(request, license_tier_filter=license_tier_filter), None
     except RuntimeError as exc:
-        if _is_keyed_provider_unconfigured(name, exc):
+        if (
+            not provider_is_explicit
+            and _is_keyed_provider_unconfigured(name, exc)
+        ):
             print(
                 f"  [{name}] skipped: {exc}",
                 file=sys.stderr,
             )
+            return None, None
         else:
             print(f"  [{name}] error: {exc}", file=sys.stderr)
-        return None
-    except (requests.RequestException, ValueError) as exc:
+        return None, f"{name}: {exc}"
+    except (requests.RequestException, OSError, ValueError) as exc:
+        detail = str(exc)
+        if name == "pixabay":
+            # HTTP and transport errors can include Pixabay's query-string credential.
+            detail = re.sub(r"""([?&]key=)[^&#\s'")]+""", r"\1REDACTED", detail)
+        print(f"  [{name}] error: {detail}", file=sys.stderr)
+        return None, f"{name}: {detail}"
+    except ImportError as exc:
         print(f"  [{name}] error: {exc}", file=sys.stderr)
-        return None
+        return None, f"{name}: provider import failed: {exc}"
 
 
 # ---------------------------------------------------------------------------
 # Post-download quality validation
 # ---------------------------------------------------------------------------
 
-_MIN_DOWNLOAD_PIXELS = 800 * 600  # reject anything below ~480K px
+_MIN_DOWNLOAD_PIXELS = 800 * 600  # absolute floor for automated originals
+_DEFAULT_MIN_WIDTH, _DEFAULT_MIN_HEIGHT = 1200, 800
+_ARCHIVAL_MIN_WIDTH, _ARCHIVAL_MIN_HEIGHT = 320, 240
 
 
-def _validate_downloaded_quality(path: Path) -> bool:
-    """Reject images that are too small after download.
+def _minimum_dimensions(
+    width: Optional[int], height: Optional[int], *, archival: bool, row: Optional[dict] = None,
+) -> tuple[int, int]:
+    """Honor both explicit minima per axis before filling in unspecified defaults."""
+    if row:
+        if "min_width" in row:
+            width = max(row["min_width"], width or 0)
+        if "min_height" in row:
+            height = max(row["min_height"], height or 0)
+    if width is None:
+        width = _ARCHIVAL_MIN_WIDTH if archival else _DEFAULT_MIN_WIDTH
+    if height is None:
+        height = _ARCHIVAL_MIN_HEIGHT if archival else _DEFAULT_MIN_HEIGHT
+    return width, height
+
+
+def _validate_downloaded_quality(
+    path: Path,
+    *,
+    min_width: int = 0,
+    min_height: int = 0,
+    enforce_thumbnail_floor: bool = True,
+) -> bool:
+    """Reject unreadable images and actual EXIF-oriented dimensions below contract.
 
     Upstream metadata can be inaccurate (e.g. Openverse aggregates rawpixel
     which only exposes a preview). This function checks what was actually
-    written to disk and rejects thumbnails / previews.
+    written to disk. Automated paths also reject thumbnails/previews; explicit
+    manual paths may disable that absolute floor while retaining their own
+    requested dimensions.
     """
     try:
-        from PIL import Image  # type: ignore
-    except ImportError:
-        return True  # can't check without Pillow; assume OK
+        from PIL import Image, ImageOps  # type: ignore
+    except ImportError as exc:
+        raise RuntimeError(
+            "Pillow is required to validate downloaded image dimensions. "
+            "Install it with: pip install Pillow"
+        ) from exc
     try:
         with Image.open(path) as im:
-            w, h = im.size
-            if w * h < _MIN_DOWNLOAD_PIXELS:
+            oriented = ImageOps.exif_transpose(im)
+            oriented.load()
+            w, h = oriented.size
+            if oriented is not im:
+                oriented.close()
+            if w < min_width or h < min_height:
+                print(
+                    f"    rejected: downloaded image dimensions {w}x{h} are below "
+                    f"the requested minimum {min_width}x{min_height}",
+                    file=sys.stderr,
+                )
+                return False
+            if enforce_thumbnail_floor and w * h < _MIN_DOWNLOAD_PIXELS:
                 print(
                     f"    rejected: downloaded image too small "
                     f"({w}x{h} = {w*h:,} px < {_MIN_DOWNLOAD_PIXELS:,} px minimum)",
@@ -285,8 +500,314 @@ def _validate_downloaded_quality(path: Path) -> bool:
                 )
                 return False
             return True
+    except Exception as exc:
+        if not _is_recoverable_image_error(exc):
+            raise
+        print(
+            f"    rejected: downloaded file is not a readable image ({exc})",
+            file=sys.stderr,
+        )
+        return False
+
+
+def _normalize_multi_frame_jpeg(path: Path) -> bool:
+    """Rewrite a camera MPO (multi-picture JPEG) as its primary frame in place.
+
+    Photo hosts serve stereo/multi-frame camera originals under a ``.jpg``
+    extension. ``image_treat.py``, the quality checker, and the PPTX exporter
+    all expect a single-frame JPEG, so the primary frame is re-encoded at high
+    quality with its EXIF and ICC data and the sibling frames are dropped.
+    Returns ``True`` when the file was rewritten.
+    """
+    if path.suffix.lower() not in {".jpg", ".jpeg"}:
+        return False
+    try:
+        from PIL import Image, ImageOps  # type: ignore
+    except ImportError:
+        return False
+    try:
+        with Image.open(path) as source:
+            multi_frame = (
+                (source.format or "").upper() == "MPO"
+                or int(getattr(source, "n_frames", 1)) != 1
+            )
+            if not multi_frame:
+                return False
+            source.seek(0)
+            frame = ImageOps.exif_transpose(source).convert("RGB")
+            save_kwargs: dict[str, object] = {"quality": 95}
+            for key in ("exif", "icc_profile"):
+                value = frame.info.get(key)
+                if value:
+                    save_kwargs[key] = value
+    except (OSError, ValueError, SyntaxError):
+        return False
+    fd, temp_name = tempfile.mkstemp(
+        prefix=f".{path.stem}.frame0.",
+        suffix=path.suffix,
+        dir=str(path.parent),
+    )
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        frame.save(temp_path, "JPEG", **save_kwargs)
+        os.replace(temp_path, path)
     except (OSError, ValueError):
-        return True  # unreadable image; let downstream handle it
+        try:
+            temp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+    finally:
+        frame.close()
+    return True
+
+
+def _fit_pixel_budget(path: Path) -> Optional[tuple[tuple[int, int], tuple[int, int]]]:
+    """Halve in place an original above Pillow's decompression-warning size.
+
+    Wikimedia and similar hosts serve 100+ megapixel originals. Every later
+    Pillow reader (checker, finalizer, exporter) would warn and decode hundreds
+    of megabytes for a picture no slide shows at that size. The saved copy is
+    reduced by the smallest power of two that fits — decoded at that scale for
+    JPEG — keeping its format, EXIF, and ICC data. Returns the old and new sizes
+    when the file was rewritten.
+    """
+    try:
+        from PIL import Image  # type: ignore
+    except ImportError:
+        return None
+    limit = Image.MAX_IMAGE_PIXELS
+    if not limit:
+        return None
+    try:
+        with Image.open(path) as source:
+            width, height = source.size
+            if width * height <= limit:
+                return None
+            factor = 2
+            while (width // factor) * (height // factor) > limit:
+                factor *= 2
+            fmt = source.format or "JPEG"
+            save_kwargs: dict[str, object] = {"quality": 90} if fmt in ("JPEG", "WEBP") else {}
+            for key in ("exif", "icc_profile"):
+                value = source.info.get(key)
+                if value:
+                    save_kwargs[key] = value
+            source.draft(source.mode, (width // factor, height // factor))
+            reduced = source.reduce(max(1, source.size[0] // (width // factor)))
+    except (OSError, ValueError, SyntaxError):
+        return None
+    fd, temp_name = tempfile.mkstemp(prefix=f".{path.stem}.fit.", suffix=path.suffix, dir=str(path.parent))
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        reduced.save(temp_path, fmt, **save_kwargs)
+        os.replace(temp_path, path)
+    except (OSError, ValueError):
+        temp_path.unlink(missing_ok=True)
+        return None
+    finally:
+        reduced.close()
+    return (width, height), reduced.size
+
+
+def _stage_and_validate_image(
+    output_path: Path,
+    materialize: Callable[[Path], object],
+    *,
+    min_width: int,
+    min_height: int,
+    enforce_thumbnail_floor: bool = True,
+    metadata_dimensions: Optional[tuple[int, int]] = None,
+) -> tuple[Path, tuple[int, int]]:
+    """Materialize and validate beside the target without changing the canonical."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(
+        prefix=f".{output_path.stem}.",
+        suffix=output_path.suffix,
+        dir=str(output_path.parent),
+    )
+    os.close(fd)
+    temp_path = Path(temp_name)
+    keep_temp = False
+    try:
+        materialize(temp_path)
+        with warnings.catch_warnings():
+            # The oversized original is exactly what the next call removes.
+            warnings.filterwarnings("ignore", message=r"Image size \(\d+ pixels\) exceeds limit")
+            fitted = _fit_pixel_budget(temp_path)
+        if fitted is not None:
+            (old_w, old_h), (new_w, new_h) = fitted
+            print(
+                f"    downscaled a {old_w}x{old_h} original to {new_w}x{new_h}: "
+                "above Pillow's decompression-warning size",
+                file=sys.stderr,
+            )
+        if _normalize_multi_frame_jpeg(temp_path):
+            print(
+                "    normalized a multi-frame camera JPEG (MPO) to its primary frame",
+                file=sys.stderr,
+            )
+        if not _validate_downloaded_quality(
+            temp_path,
+            min_width=min_width,
+            min_height=min_height,
+            enforce_thumbnail_floor=enforce_thumbnail_floor,
+        ):
+            actual_dimensions = _measure_actual_image(temp_path)
+            if actual_dimensions is None:
+                measured = "measured dimensions unavailable (file unreadable)"
+            else:
+                measured = (
+                    f"measured {actual_dimensions[0]}x{actual_dimensions[1]}"
+                )
+            details = [
+                measured,
+                f"required minimum {min_width}x{min_height}",
+            ]
+            if (
+                metadata_dimensions is not None
+                and metadata_dimensions != actual_dimensions
+            ):
+                details.append(
+                    "metadata claimed "
+                    f"{metadata_dimensions[0]}x{metadata_dimensions[1]}"
+                )
+            raise DownloadQualityError(
+                "downloaded image did not satisfy the requested "
+                f"dimensions/readability: {'; '.join(details)}"
+            )
+        actual_dimensions = _measure_actual_image(temp_path)
+        if actual_dimensions is None:
+            raise DownloadQualityError(
+                "downloaded image dimensions could not be measured"
+            )
+        keep_temp = True
+        return temp_path, actual_dimensions
+    finally:
+        if not keep_temp:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _stage_validated_image(
+    url: str,
+    output_path: Path,
+    *,
+    min_width: int,
+    min_height: int,
+    enforce_thumbnail_floor: bool = True,
+    metadata_dimensions: Optional[tuple[int, int]] = None,
+    public_only: bool = False,
+    referer: Optional[str] = None,
+) -> tuple[Path, tuple[int, int]]:
+    """Download and validate beside the target without changing the canonical."""
+    headers = {"User-Agent": USER_AGENT}
+    if referer is not None:
+        headers["Referer"] = referer
+    return _stage_and_validate_image(
+        output_path,
+        lambda temp_path: download_image(
+            url,
+            str(temp_path),
+            headers=headers,
+            public_only=public_only,
+        ),
+        min_width=min_width,
+        min_height=min_height,
+        enforce_thumbnail_floor=enforce_thumbnail_floor,
+        metadata_dimensions=metadata_dimensions,
+    )
+
+
+def _stage_validated_candidate_copy(
+    source_path: Path,
+    output_path: Path,
+    *,
+    min_width: int,
+    min_height: int,
+    enforce_thumbnail_floor: bool = True,
+    metadata_dimensions: Optional[tuple[int, int]] = None,
+) -> tuple[Path, tuple[int, int]]:
+    """Stage a saved pool candidate, preserving target-extension correctness."""
+    return _stage_and_validate_image(
+        output_path,
+        lambda temp_path: save_image_bytes(
+            source_path.read_bytes(),
+            str(temp_path),
+        ),
+        min_width=min_width,
+        min_height=min_height,
+        enforce_thumbnail_floor=enforce_thumbnail_floor,
+        metadata_dimensions=metadata_dimensions,
+    )
+
+
+def _commit_staged_image(
+    staged_path: Path,
+    target_path: Path,
+    manifest_writer: Callable[[], Path],
+) -> Path:
+    """Install a staged image and roll it back if provenance cannot be written."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    backup_path: Optional[Path] = None
+    installed = False
+
+    try:
+        if target_path.exists():
+            if not target_path.is_file():
+                raise RuntimeError(
+                    f"image target exists but is not a regular file: {target_path}"
+                )
+            fd, backup_name = tempfile.mkstemp(
+                prefix=f".{target_path.stem}.backup.",
+                suffix=target_path.suffix,
+                dir=str(target_path.parent),
+            )
+            os.close(fd)
+            reserved_backup_path = Path(backup_name)
+            reserved_backup_path.unlink()
+            os.replace(target_path, reserved_backup_path)
+            backup_path = reserved_backup_path
+
+        os.replace(staged_path, target_path)
+        installed = True
+        written = manifest_writer()
+    except Exception as exc:
+        rollback_errors: list[str] = []
+        if installed:
+            try:
+                target_path.unlink(missing_ok=True)
+            except OSError as rollback_exc:
+                rollback_errors.append(f"cannot remove new target: {rollback_exc}")
+        if backup_path is not None and backup_path.exists():
+            try:
+                os.replace(backup_path, target_path)
+            except OSError as rollback_exc:
+                rollback_errors.append(f"cannot restore prior target: {rollback_exc}")
+        if rollback_errors:
+            raise RuntimeError(
+                f"{exc}; image rollback also failed: {'; '.join(rollback_errors)}"
+            ) from exc
+        raise
+    else:
+        if backup_path is not None:
+            try:
+                backup_path.unlink(missing_ok=True)
+            except OSError as exc:
+                print(
+                    f"  warning: could not remove image backup {backup_path}: {exc}",
+                    file=sys.stderr,
+                )
+        return written
+    finally:
+        try:
+            staged_path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _write_review_copy(
@@ -300,87 +821,327 @@ def _write_review_copy(
     returns None (non-fatal) if Pillow or the source is unavailable.
     """
     try:
-        from PIL import Image  # type: ignore
+        from PIL import Image, ImageOps  # type: ignore
     except ImportError:
         return None
+    review_path: Optional[Path] = None
     try:
         dest_dir.mkdir(parents=True, exist_ok=True)
         review_path = dest_dir / f"{Path(name).stem}.jpg"
         with Image.open(src) as im:
-            im = im.convert("RGB")
-            im.thumbnail((max_side, max_side))
-            im.save(review_path, "JPEG", quality=85)
+            oriented = ImageOps.exif_transpose(im)
+            review = oriented.convert("RGB")
+            review.thumbnail((max_side, max_side))
+            review.save(review_path, "JPEG", quality=85)
+            review.close()
+            if oriented is not im:
+                oriented.close()
         return review_path
-    except (OSError, ValueError):
+    except Exception as exc:
+        if not _is_recoverable_image_error(exc):
+            raise
+        if review_path is not None:
+            try:
+                review_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         return None
 
 
-def _save_candidates_pool(
+def _write_candidate_review_sheet(
+    cand_dir: Path,
+    pool: list[dict],
+) -> Optional[Path]:
+    """Build a contact sheet from only the current candidate pool reviews."""
+    review_paths: list[Path] = []
+    for entry in pool:
+        review = entry.get("review")
+        if not isinstance(review, str):
+            continue
+        review_path = cand_dir / review
+        if review_path.is_file():
+            review_paths.append(review_path)
+    if not review_paths:
+        return None
+
+    try:
+        from rotate_images import ImageRotator
+    except ImportError:
+        return None
+
+    output_path = cand_dir / "review_sheet.jpg"
+    with tempfile.TemporaryDirectory(
+        prefix=".candidate-review-",
+        dir=str(cand_dir),
+    ) as temporary_dir:
+        staging_dir = Path(temporary_dir)
+        for review_path in review_paths:
+            shutil.copy2(review_path, staging_dir / review_path.name)
+        staged_sheet = staging_dir / output_path.name
+        ImageRotator().generate_contact_sheet(staging_dir, staged_sheet)
+        os.replace(staged_sheet, output_path)
+    return output_path
+
+
+def _candidate_dedupe_key(
+    provider_name: str,
+    candidate: AssetCandidate,
+) -> str:
+    """Return a stable-enough key for one search window's cross-provider pool."""
+    original_url = candidate.download_url.split("?", 1)[0].rstrip("/").casefold()
+    if original_url:
+        return original_url
+    return f"{provider_name}:{candidate.asset_id or candidate.source_page_url}"
+
+
+def _dedupe_ranked_candidates(
+    ranked: list[tuple[float, str, AssetCandidate]],
+) -> list[tuple[float, str, AssetCandidate]]:
+    """Keep the highest-scoring occurrence of each cross-query asset."""
+    deduped: list[tuple[float, str, AssetCandidate]] = []
+    seen: set[str] = set()
+    for item in sorted(ranked, key=lambda entry: entry[0], reverse=True):
+        _score, provider_name, candidate = item
+        key = _candidate_dedupe_key(provider_name, candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(item)
+    return deduped
+
+
+def _retained_pool_candidates(
+    meta_path: Path,
+    review_dir: Path,
+    request: ImageSearchRequest,
+    *,
+    current_ranks: set[int],
+) -> tuple[list[dict], list[int]]:
+    """Keep earlier pages of the same pool so any saved thumbnail stays promotable.
+
+    A pool belongs together while the target filename and query are unchanged;
+    a new query replaces it. Entries whose review file disappeared are dropped.
+    """
+    if not meta_path.is_file():
+        return [], []
+    try:
+        existing = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return [], []
+    if not isinstance(existing, dict):
+        return [], []
+    prior_request = existing.get("request")
+    if (
+        existing.get("target_filename") != request.filename
+        or not isinstance(prior_request, dict)
+        or str(prior_request.get("query") or "") != request.query
+    ):
+        return [], []
+    retained: list[dict] = []
+    for entry in existing.get("candidates") or []:
+        if not isinstance(entry, dict):
+            continue
+        rank = entry.get("rank")
+        review = entry.get("review")
+        if (
+            not isinstance(rank, int)
+            or isinstance(rank, bool)
+            or rank in current_ranks
+            or not isinstance(review, str)
+            or not (review_dir / Path(review).name).is_file()
+        ):
+            continue
+        retained.append(entry)
+    saved_pages = [
+        page
+        for page in existing.get("saved_pages") or [existing.get("candidate_page")]
+        if isinstance(page, int) and not isinstance(page, bool) and page > 0
+    ]
+    return retained, saved_pages
+
+
+def _save_candidate_thumbnails(
     ranked: list[tuple[float, str, AssetCandidate]],
     output_dir: Path,
     stem: str,
-    selected_filename: str,
-    max_candidates: int = 4,
-) -> None:
-    """Download top-N candidates into ``candidates/<stem>/`` and write
-    a ``candidates.json`` manifest for manual review."""
+    request: ImageSearchRequest,
+    license_stage: str,
+    max_candidates: int = DEFAULT_CANDIDATE_PAGE_SIZE,
+    candidate_page: int = 1,
+) -> tuple[list[dict], Optional[Path], list[str], int, bool]:
+    """Save one ranked page of previews without downloading originals."""
     cand_dir = output_dir / "candidates" / stem
     cand_dir.mkdir(parents=True, exist_ok=True)
+    review_dir = cand_dir / "review"
+    review_dir.mkdir(parents=True, exist_ok=True)
+
+    eligible: list[tuple[float, str, AssetCandidate]] = []
+    seen_candidates: set[str] = set()
+    for ranked_item in ranked:
+        _score, provider_name, candidate = ranked_item
+        dedupe_key = _candidate_dedupe_key(provider_name, candidate)
+        if dedupe_key in seen_candidates:
+            continue
+        if (
+            request.min_width
+            and candidate.width
+            and candidate.width < request.min_width
+        ):
+            continue
+        if (
+            request.min_height
+            and candidate.height
+            and candidate.height < request.min_height
+        ):
+            continue
+        if not candidate.preview_url.strip():
+            continue
+        seen_candidates.add(dedupe_key)
+        eligible.append(ranked_item)
+
+    candidate_total = len(eligible)
+    if max_candidates == 0:
+        page_start = 0
+        page_items = eligible
+        has_more_candidates = False
+    else:
+        page_start = (candidate_page - 1) * max_candidates
+        page_end = page_start + max_candidates
+        page_items = eligible[page_start:page_end]
+        has_more_candidates = page_end < candidate_total
 
     pool: list[dict] = []
-    idx = 0
-    for score, provider_name, candidate in ranked:
-        if idx >= max_candidates:
-            break
-        suffix = Path(candidate.download_url.split("?")[0]).suffix or ".jpg"
-        cand_filename = f"candidate_{idx + 1:02d}{suffix}"
-        cand_path = cand_dir / cand_filename
+    preview_errors: list[str] = []
+    for global_rank, (score, provider_name, candidate) in enumerate(
+        page_items,
+        start=page_start + 1,
+    ):
+        preview_url = candidate.preview_url.strip()
+        cand_filename = f"candidate_{global_rank:02d}.jpg"
+        review_path = review_dir / cand_filename
+        staged_path: Optional[Path] = None
         try:
-            download_image(
-                candidate.download_url,
-                str(cand_path),
-                headers={"User-Agent": USER_AGENT},
+            staged_path, preview_dimensions = _stage_validated_image(
+                preview_url,
+                review_path,
+                min_width=1,
+                min_height=1,
+                enforce_thumbnail_floor=False,
             )
-            if not _validate_downloaded_quality(cand_path):
-                cand_path.unlink(missing_ok=True)
-                continue
-        except (requests.RequestException, OSError, RuntimeError, ValueError):
-            continue
-        idx += 1
-        actual_dim = _measure_actual_image(cand_path)
-        review_path = _write_review_copy(cand_path, cand_dir / "review", cand_filename)
-        pool.append({
-            "rank": idx,
-            "score": round(score, 2),
-            "filename": cand_filename,
-            "review": f"review/{review_path.name}" if review_path else None,
-            "provider": provider_name,
-            "title": candidate.title,
-            "author": candidate.author,
-            "source_page_url": candidate.source_page_url,
-            "download_url": candidate.download_url,
-            "license_name": candidate.license_name,
-            "license_url": candidate.license_url,
-            "license_tier": candidate.license_tier,
-            "attribution_required": candidate.license_tier == "attribution-required",
-            "attribution_text": build_attribution_text(selected_filename, candidate),
-            "width": actual_dim[0] if actual_dim else candidate.width,
-            "height": actual_dim[1] if actual_dim else candidate.height,
-        })
+            os.replace(staged_path, review_path)
+            staged_path = None
+            missing_terms = missing_required_terms(
+                candidate,
+                request.required_terms,
+            )
+            pool.append({
+                "rank": global_rank,
+                "score": round(score, 2),
+                "filename": cand_filename,
+                "review": f"review/{review_path.name}",
+                "provider": provider_name,
+                "title": candidate.title,
+                "author": candidate.author,
+                "source_page_url": candidate.source_page_url,
+                "download_url": candidate.download_url,
+                "preview_url": preview_url,
+                "matched_query": candidate.discovery_query or request.query,
+                "identity_evidence": (
+                    "metadata-verified"
+                    if not missing_terms
+                    else "visual-verification-required"
+                ),
+                "missing_required_terms": missing_terms,
+                "license_name": candidate.license_name,
+                "license_url": candidate.license_url,
+                "license_tier": candidate.license_tier,
+                "attribution_required": (
+                    candidate.license_tier == "attribution-required"
+                ),
+                "attribution_text": build_attribution_text(
+                    request.filename,
+                    candidate,
+                ),
+                "width": candidate.width,
+                "height": candidate.height,
+                "preview_width": preview_dimensions[0],
+                "preview_height": preview_dimensions[1],
+            })
+        except Exception as exc:
+            if not _is_recoverable_image_error(exc):
+                raise
+            preview_errors.append(
+                f"{provider_name}/{candidate.title}: preview failed: {exc}"
+            )
+        finally:
+            if staged_path is not None:
+                try:
+                    staged_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
+    meta_path = cand_dir / "candidates.json"
+    retained, saved_pages = _retained_pool_candidates(
+        meta_path,
+        review_dir,
+        request,
+        current_ranks={entry["rank"] for entry in pool},
+    )
+    saved_pages = sorted(set(saved_pages) | {candidate_page})
+    meta = {
+        "schema_version": 3,
+        "candidate_storage": "thumbnail-only",
+        "target_filename": request.filename,
+        "selected": None,
+        "searched_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "license_stage": license_stage,
+        "candidate_page": candidate_page,
+        "saved_pages": saved_pages,
+        "page_size": max_candidates,
+        "candidate_total": candidate_total,
+        "has_more_candidates": has_more_candidates,
+        "request": {
+            "query": request.query,
+            "query_variants": list(request.query_variants),
+            "purpose": request.purpose,
+            "slide": request.slide,
+            "orientation": request.orientation or "any",
+            "required_terms": list(request.required_terms),
+            "min_width": request.min_width,
+            "min_height": request.min_height,
+        },
+        "candidates": sorted(retained + pool, key=lambda entry: entry["rank"]),
+    }
+    _write_json_atomic(meta_path, meta)
+
+    review_sheet: Optional[Path] = None
     if pool:
-        meta = {
-            "target_filename": selected_filename,
-            "selected": pool[0]["filename"],
-            "searched_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-            "candidates": pool,
-        }
-        meta_path = cand_dir / "candidates.json"
-        meta_path.write_text(
-            json.dumps(meta, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
+        print(
+            f"  candidate thumbnails: {cand_dir}/ ({len(pool)} saved)",
+            file=sys.stderr,
         )
-        print(f"  candidates: {cand_dir}/ ({len(pool)} saved)", file=sys.stderr)
+        try:
+            review_sheet = _write_candidate_review_sheet(cand_dir, pool)
+        except Exception as exc:
+            if not _is_recoverable_image_error(exc):
+                raise
+            print(
+                f"  warning: candidate review sheet could not be generated: {exc}",
+                file=sys.stderr,
+            )
+        else:
+            if review_sheet is not None:
+                print(
+                    f"[REPORT] Web image candidate review sheet: {review_sheet}",
+                    file=sys.stderr,
+                )
+    return (
+        pool,
+        review_sheet,
+        preview_errors,
+        candidate_total,
+        has_more_candidates,
+    )
 
 
 def search_and_download(
@@ -390,37 +1151,68 @@ def search_and_download(
     output_path: Path,
     strict_no_attribution: bool,
     save_candidates: bool = False,
-    max_candidates: int = 4,
-) -> tuple[Optional[AssetCandidate], Optional[str], Optional[str]]:
-    """Find a candidate AND successfully download it.
+    max_candidates: int = DEFAULT_CANDIDATE_PAGE_SIZE,
+    candidate_page: int = 1,
+    provider_is_explicit: bool = False,
+) -> SearchDownloadResult:
+    """Search candidates, then either shortlist previews or download one image.
 
-    By default only the best match is downloaded. When ``save_candidates``
-    is True (opt-in), the top-N candidates are also saved to
-    ``candidates/<stem>/`` so the agent can review and ``--promote`` a
-    better fit when the best match does not pass visual confirmation.
+    By default the best metadata match is downloaded. When ``save_candidates``
+    is true, only metadata-qualified preview thumbnails are saved; the original
+    is deferred until the reviewer selects it with ``--promote``.
 
-    Returns ``(candidate, provider_name, stage)`` for the successfully
-    downloaded image, or ``(None, None, None)`` if every combination
-    failed.
+    Returns a structured result so batch mode can keep transient/provider
+    failures retryable while treating a complete no-match as terminal.
+    ``provider_is_explicit`` distinguishes a required provider from an optional
+    member of the default fallback chain.
     """
+    if max_candidates < 0:
+        raise ValueError("max_candidates must be zero or a positive integer")
+    if candidate_page < 1:
+        raise ValueError("candidate_page must be a positive integer")
+    if max_candidates == 0 and candidate_page != 1:
+        raise ValueError("candidate_page must be 1 when max_candidates is 0")
+
     license_filters: list[str] = (
         ["no-attribution-only"] if strict_no_attribution else ["all"]
     )
 
+    provider_errors: list[str] = []
+    download_errors: list[str] = []
+    quality_rejections = 0
+    request_variants = _search_request_variants(request)
+    scorer = score_review_candidate if save_candidates else score_candidate
+
     for stage in license_filters:
         ranked: list[tuple[float, str, AssetCandidate]] = []
         for provider_name in providers:
-            print(f"  -> trying {provider_name} ({stage}) ...", file=sys.stderr)
-            candidates = _try_provider(provider_name, request, stage)
-            if not candidates:
-                continue
-
-            provider_ranked = [
-                (score_candidate(c, request), provider_name, c) for c in candidates
-            ]
-            provider_ranked = [
-                item for item in provider_ranked if item[0] != float("-inf")
-            ]
+            provider_ranked: list[tuple[float, str, AssetCandidate]] = []
+            for query_request in request_variants:
+                print(
+                    f"  -> trying {provider_name} ({stage}): "
+                    f"{query_request.query!r}",
+                    file=sys.stderr,
+                )
+                candidates, provider_error = _try_provider(
+                    provider_name,
+                    query_request,
+                    stage,
+                    provider_is_explicit=provider_is_explicit,
+                )
+                if provider_error:
+                    provider_errors.append(provider_error)
+                    break
+                if candidates is None:
+                    break
+                for candidate in candidates:
+                    if strict_no_attribution and candidate.license_tier != LICENSE_TIER_NO_ATTRIBUTION:
+                        continue
+                    candidate.discovery_query = query_request.query
+                    score = scorer(candidate, query_request)
+                    if score != float("-inf"):
+                        provider_ranked.append(
+                            (score, provider_name, candidate)
+                        )
             if not provider_ranked:
                 reason = "query"
                 if request.required_terms:
@@ -432,44 +1224,105 @@ def search_and_download(
                 continue
             ranked.extend(provider_ranked)
 
-        sorted_ranked = sorted(ranked, key=lambda item: item[0], reverse=True)
+        sorted_ranked = _dedupe_ranked_candidates(ranked)
 
-        # --- Save candidate pool (before picking the winner) ---
+        # --- Thumbnail-only visual selection (no original download) ---
         if save_candidates and sorted_ranked:
             stem = Path(output_path).stem
-            _save_candidates_pool(
-                sorted_ranked, output_path.parent, stem, output_path.name,
-                max_candidates=max_candidates,
-            )
+            try:
+                (
+                    pool,
+                    review_sheet,
+                    preview_errors,
+                    candidate_total,
+                    has_more_candidates,
+                ) = _save_candidate_thumbnails(
+                    sorted_ranked,
+                    output_path.parent,
+                    stem,
+                    request,
+                    stage,
+                    max_candidates=max_candidates,
+                    candidate_page=candidate_page,
+                )
+            except Exception as exc:
+                if not _is_recoverable_image_error(exc):
+                    raise
+                print(
+                    f"  warning: candidate pool could not be saved: {exc}",
+                    file=sys.stderr,
+                )
+            else:
+                download_errors.extend(preview_errors)
+                if pool:
+                    return SearchDownloadResult(
+                        stage=stage,
+                        output_path=output_path,
+                        selection_required=True,
+                        candidate_count=len(pool),
+                        candidate_total=candidate_total,
+                        candidate_page=candidate_page,
+                        has_more_candidates=has_more_candidates,
+                        review_sheet=review_sheet,
+                    )
+                if candidate_total and not preview_errors:
+                    return SearchDownloadResult(
+                        stage=stage,
+                        output_path=output_path,
+                        candidate_total=candidate_total,
+                        candidate_page=candidate_page,
+                        failure_kind=SEARCH_FAILURE_NO_MATCH,
+                        error=(
+                            f"candidate page {candidate_page} is past the "
+                            f"{candidate_total} available candidate(s)"
+                        ),
+                    )
+            continue
 
         # --- Pick the best downloadable candidate ---
         for _score, provider_name, candidate in sorted_ranked:
-            # If candidates were already saved, the file may already
-            # exist in the candidates dir — but we still need the
-            # primary copy at output_path.
             try:
-                download_image(
+                staged_path, actual_dimensions = _stage_validated_image(
                     candidate.download_url,
-                    str(output_path),
-                    headers={"User-Agent": USER_AGENT},
+                    output_path,
+                    min_width=request.min_width,
+                    min_height=request.min_height,
                 )
-                if not _validate_downloaded_quality(output_path):
-                    output_path.unlink(missing_ok=True)
-                    continue
-                review = _write_review_copy(
-                    output_path, output_path.parent / ".review", output_path.name
+                return SearchDownloadResult(
+                    candidate=candidate,
+                    provider_name=provider_name,
+                    stage=stage,
+                    actual_dimensions=actual_dimensions,
+                    staged_path=staged_path,
+                    output_path=output_path,
                 )
-                if review is not None:
-                    print(f"  review copy: {review}", file=sys.stderr)
-                return candidate, provider_name, stage
-            except (requests.RequestException, OSError, RuntimeError, ValueError) as exc:
+            except DownloadQualityError:
+                quality_rejections += 1
+                continue
+            except Exception as exc:
+                if not _is_recoverable_image_error(exc):
+                    raise
                 print(
                     f"    download failed for {candidate.title!r}: {exc}",
                     file=sys.stderr,
                 )
+                download_errors.append(f"{provider_name}/{candidate.title}: {exc}")
                 continue
 
-    return None, None, None
+    retryable_errors = provider_errors + download_errors
+    if retryable_errors:
+        return SearchDownloadResult(
+            failure_kind=SEARCH_FAILURE_RETRYABLE,
+            error="; ".join(retryable_errors)[:500],
+        )
+
+    detail = "no acceptable candidate across all providers/stages"
+    if quality_rejections:
+        detail += f" ({quality_rejections} candidate(s) failed actual-size/readability gates)"
+    return SearchDownloadResult(
+        failure_kind=SEARCH_FAILURE_NO_MATCH,
+        error=detail,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -479,6 +1332,22 @@ def search_and_download(
 
 def default_manifest_path(output_dir: str) -> Path:
     return Path(output_dir) / "image_sources.json"
+
+
+def _validate_bare_filename(value: str, *, field_name: str = "filename") -> str:
+    """Require a bare filename with no absolute or parent path components."""
+    if (
+        not value.strip()
+        or value in {".", ".."}
+        or "/" in value
+        or "\\" in value
+        or ":" in value
+        or Path(value).is_absolute()
+    ):
+        raise ValueError(
+            f"{field_name} must be a bare filename without path components: {value!r}"
+        )
+    return value
 
 
 def _measure_actual_image(path: Path) -> Optional[tuple[int, int]]:
@@ -494,13 +1363,20 @@ def _measure_actual_image(path: Path) -> Optional[tuple[int, int]]:
     Returns ``None`` if Pillow is unavailable or the file is unreadable.
     """
     try:
-        from PIL import Image  # type: ignore
+        from PIL import Image, ImageOps  # type: ignore
     except ImportError:
         return None
     try:
         with Image.open(path) as im:
-            return int(im.width), int(im.height)
-    except (OSError, ValueError):
+            oriented = ImageOps.exif_transpose(im)
+            try:
+                return int(oriented.width), int(oriented.height)
+            finally:
+                if oriented is not im:
+                    oriented.close()
+    except Exception as exc:
+        if not _is_recoverable_image_error(exc):
+            raise
         return None
 
 
@@ -511,6 +1387,7 @@ def _candidate_to_manifest_item(
     provider_name: str,
     stage: str,
     actual_dimensions: Optional[tuple[int, int]] = None,
+    selection_method: str = "metadata-ranked",
 ) -> dict:
     """Build the manifest entry.
 
@@ -529,6 +1406,7 @@ def _candidate_to_manifest_item(
         "slide": args.slide,
         "purpose": args.purpose,
         "search_query": args.query,
+        "matched_query": candidate.discovery_query or args.query,
         "orientation": args.orientation,
         "provider": provider_name,
         "stage": stage,
@@ -543,6 +1421,7 @@ def _candidate_to_manifest_item(
         "width": width,
         "height": height,
         "attribution_text": build_attribution_text(args.filename, candidate),
+        "selection_method": selection_method,
         "status": "sourced",
     }
     required_terms = _parse_required_terms(
@@ -550,6 +1429,12 @@ def _candidate_to_manifest_item(
     )
     if required_terms:
         item["required_terms"] = list(required_terms)
+    query_variants = _parse_query_variants(
+        getattr(args, "query_variants", None)
+        or getattr(args, "query_variant", None)
+    )
+    if query_variants:
+        item["query_variants"] = list(query_variants)
 
     # Only carry upstream-claimed dimensions when they differ — this flags
     # cases where the provider returned a preview rather than the original.
@@ -572,38 +1457,115 @@ def _read_existing_manifest(path: Path) -> dict:
     if not path.exists():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        print(
-            f"  warning: existing manifest at {path} is unreadable, "
-            f"starting fresh ({exc})",
-            file=sys.stderr,
+        raise RuntimeError(
+            f"existing image sources manifest is unreadable: {path} ({exc}); "
+            "repair or restore it before continuing"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError(
+            f"existing image sources manifest must be a JSON object: {path}"
         )
-        return {}
+    items = payload.get("items")
+    if not isinstance(items, list):
+        raise RuntimeError(
+            f"existing image sources manifest must contain an 'items' array: {path}"
+        )
+    if any(not isinstance(item, dict) for item in items):
+        raise RuntimeError(
+            f"existing image sources manifest contains a non-object item: {path}"
+        )
+    seen_filenames: dict[str, str] = {}
+    for index, item in enumerate(items):
+        filename = item.get("filename")
+        if not isinstance(filename, str):
+            raise RuntimeError(
+                f"existing image sources manifest items[{index}].filename "
+                f"must be a non-empty bare filename: {path}"
+            )
+        try:
+            _validate_bare_filename(filename)
+        except ValueError as exc:
+            raise RuntimeError(
+                f"existing image sources manifest items[{index}]: {exc}: {path}"
+            ) from exc
+        normalized_filename = filename.casefold()
+        if normalized_filename in seen_filenames:
+            raise RuntimeError(
+                f"existing image sources manifest filename {filename!r} conflicts "
+                f"with {seen_filenames[normalized_filename]!r} "
+                f"(case-insensitive): {path}"
+            )
+        seen_filenames[normalized_filename] = filename
+    return payload
 
 
-def write_sources_manifest(path: Path, item: dict) -> Path:
-    """Append ``item`` to the manifest at ``path``, replacing any prior
-    entry that targets the same filename."""
+def _write_json_atomic(path: str | Path, payload: dict) -> Path:
+    """Write JSON through a same-directory temporary file and atomic rename."""
+    target = ensure_json_parent(path)
+    fd, tmp_path = tempfile.mkstemp(
+        prefix=target.stem + ".", suffix=".tmp", dir=str(target.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    return target
+
+
+def write_sources_manifest(path: Path, item: dict, *, replace_existing: bool = True) -> Path:
+    """Serialize the read-modify-write so concurrent derivatives keep each other's records."""
     manifest_path = ensure_json_parent(path)
+    with directory_write_lock(manifest_path.parent, lock_name=".image-sources.lock"):
+        return _update_sources_manifest(manifest_path, item, replace_existing=replace_existing)
+
+
+def _update_sources_manifest(manifest_path: Path, item: dict, *, replace_existing: bool) -> Path:
+    if manifest_path.is_symlink():
+        raise ValueError(f"image source manifest must not be a symlink: {manifest_path}")
     payload = _read_existing_manifest(manifest_path)
+    filename = item.get("filename")
+    if not isinstance(filename, str):
+        raise RuntimeError("new image source item requires a string filename")
+    try:
+        _validate_bare_filename(filename)
+    except ValueError as exc:
+        raise RuntimeError(f"new image source item: {exc}") from exc
 
     items: list[dict] = list(payload.get("items") or [])
-    items = [i for i in items if i.get("filename") != item["filename"]]
+    normalized_filename = filename.casefold()
+    for existing in items:
+        name = existing["filename"]
+        if name.casefold() != normalized_filename:
+            continue
+        if not replace_existing:
+            raise RuntimeError(f"output already has an image_sources.json record: {name!r}")
+        if name != filename:
+            raise RuntimeError(
+                f"new image source filename {filename!r} conflicts with existing "
+                f"{name!r} (case-insensitive)"
+            )
+        items.remove(existing)
+        break
     items.append(item)
 
     payload["items"] = items
     payload["generated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    payload.setdefault(
-        "license_verification",
-        "provider metadata used; manual review recommended for external delivery",
-    )
+    if "derived_from" not in item or "license_tier" in item or "provider" in item:
+        payload.setdefault(
+            "license_verification",
+            "provider metadata used; manual review recommended for external delivery",
+        )
 
-    manifest_path.write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    return manifest_path
+    return _write_json_atomic(manifest_path, payload)
 
 
 # ---------------------------------------------------------------------------
@@ -611,112 +1573,372 @@ def write_sources_manifest(path: Path, item: dict) -> Path:
 # ---------------------------------------------------------------------------
 
 
+def _load_saved_candidate_request(
+    output_dir: Path,
+    target_filename: str,
+) -> Optional[dict]:
+    """Return the ``request`` block of an existing candidate pool, if any."""
+    stem = Path(target_filename).stem
+    meta_path = output_dir / "candidates" / stem / "candidates.json"
+    if not meta_path.is_file():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    if meta.get("target_filename") != target_filename:
+        return None
+    request = meta.get("request")
+    return request if isinstance(request, dict) else None
+
+
 def promote_candidate(
     output_dir: Path,
     target_filename: str,
     candidate_filename: str,
     manifest_path: Optional[Path] = None,
+    queries_manifest_path: Optional[Path] = None,
+    *,
+    purpose: str = "",
+    slide: str = "",
+    strict_no_attribution: bool = False,
 ) -> int:
-    """Replace the primary image with a candidate from the pool.
+    """Run a single promotion and report any failure to stderr."""
+    try:
+        _promote_candidate(
+            output_dir, target_filename, candidate_filename,
+            manifest_path=manifest_path, queries_manifest_path=queries_manifest_path,
+            purpose=purpose, slide=slide, strict_no_attribution=strict_no_attribution,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _promote_candidate(
+    output_dir: Path,
+    target_filename: str,
+    candidate_filename: str,
+    *,
+    manifest_path: Optional[Path],
+    queries_manifest_path: Optional[Path],
+    purpose: str,
+    slide: str,
+    strict_no_attribution: bool,
+) -> None:
+    """Download one selected candidate original and commit its provenance.
 
     Steps:
-        1. Copy ``candidates/<stem>/<candidate_filename>`` → ``<target_filename>``
-        2. Update ``candidates.json`` selected field
-        3. Update ``image_sources.json`` with the candidate's metadata
+        1. Resolve the selected thumbnail's original URL from candidates.json
+        2. Download and validate exactly that one original
+        3. Replace the canonical image and its provenance as one rollback unit
+        4. Advance ``candidates.json`` only after provenance succeeds
     """
-    import shutil
-
+    target_filename = _validate_bare_filename(
+        target_filename, field_name="target filename"
+    )
+    candidate_filename = _validate_bare_filename(
+        candidate_filename, field_name="candidate filename"
+    )
+    mpath = manifest_path or default_manifest_path(str(output_dir))
+    dst_path = output_dir / target_filename
+    row = _query_for_download(queries_manifest_path, dst_path, mpath)
+    strict_no_attribution = strict_no_attribution or row.get("strict_no_attribution", False)
     stem = Path(target_filename).stem
     cand_dir = output_dir / "candidates" / stem
     cand_meta_path = cand_dir / "candidates.json"
 
-    if not cand_meta_path.exists():
-        print(f"Error: {cand_meta_path} not found.", file=sys.stderr)
-        return 1
+    if not cand_meta_path.is_file():
+        raise ValueError(f"{cand_meta_path} not found.")
 
-    meta = json.loads(cand_meta_path.read_text(encoding="utf-8"))
+    try:
+        meta = json.loads(cand_meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot read {cand_meta_path}: {exc}") from exc
+    if not isinstance(meta, dict) or not isinstance(meta.get("candidates"), list):
+        raise ValueError(f"{cand_meta_path} must contain a candidates array.")
     candidates = meta.get("candidates", [])
 
-    entry = next((c for c in candidates if c["filename"] == candidate_filename), None)
+    entry = next(
+        (
+            candidate
+            for candidate in candidates
+            if isinstance(candidate, dict)
+            and candidate.get("filename") == candidate_filename
+        ),
+        None,
+    )
     if entry is None:
-        names = [c["filename"] for c in candidates]
-        print(
-            f"Error: '{candidate_filename}' not found. Available: {', '.join(names)}",
-            file=sys.stderr,
+        names = [
+            str(candidate.get("filename"))
+            for candidate in candidates
+            if isinstance(candidate, dict) and candidate.get("filename")
+        ]
+        raise ValueError(f"'{candidate_filename}' not found. Available: {', '.join(names)}")
+
+    declared_target = meta.get("target_filename")
+    if declared_target != target_filename:
+        raise ValueError(
+            f"candidate pool targets {declared_target!r}, not {target_filename!r}."
         )
-        return 1
 
-    src_path = cand_dir / candidate_filename
-    dst_path = output_dir / target_filename
-    if not src_path.exists():
-        print(f"Error: {src_path} does not exist on disk.", file=sys.stderr)
-        return 1
+    request_meta = meta.get("request")
+    if not isinstance(request_meta, dict):
+        request_meta = {}
+    try:
+        min_width = int(request_meta.get("min_width") or 0)
+        min_height = int(request_meta.get("min_height") or 0)
+        width = int(entry.get("width") or 0)
+        height = int(entry.get("height") or 0)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError(f"invalid dimensions in {cand_meta_path}: {exc}") from exc
+    selected_candidate = AssetCandidate(
+        provider=str(entry.get("provider") or ""),
+        title=str(entry.get("title") or ""),
+        source_page_url=str(entry.get("source_page_url") or ""),
+        license_name=str(entry.get("license_name") or ""),
+        license_url=str(entry.get("license_url") or ""),
+        license_tier=str(entry.get("license_tier") or ""),
+        width=width,
+        height=height,
+        download_url=str(entry.get("download_url") or ""),
+        preview_url=str(entry.get("preview_url") or ""),
+        discovery_query=str(entry.get("matched_query") or ""),
+        author=str(entry.get("author") or ""),
+    )
+    if not selected_candidate.download_url:
+        raise ValueError(f"{candidate_filename} has no original download URL.")
+    if not selected_candidate.license_tier:
+        selected_candidate.license_tier = classify_license(
+            selected_candidate.license_name, selected_candidate.license_url, selected_candidate.provider
+        ) or ""
+    if strict_no_attribution or meta.get("license_stage") == "no-attribution-only":
+        if selected_candidate.license_tier != LICENSE_TIER_NO_ATTRIBUTION or entry.get("attribution_required"):
+            raise ValueError(
+                f"{candidate_filename} lacks a no-attribution license. Select a different candidate."
+            )
 
-    shutil.copy2(str(src_path), str(dst_path))
+    metadata_dimensions = (
+        (selected_candidate.width, selected_candidate.height)
+        if selected_candidate.width > 0 and selected_candidate.height > 0
+        else None
+    )
+
+    staged_path: Optional[Path] = None
+    try:
+        legacy_src_path = cand_dir / candidate_filename
+        if (
+            meta.get("candidate_storage") != "thumbnail-only"
+            and legacy_src_path.is_file()
+        ):
+            staged_path, actual_dimensions = _stage_validated_candidate_copy(
+                legacy_src_path,
+                dst_path,
+                min_width=min_width,
+                min_height=min_height,
+                metadata_dimensions=metadata_dimensions,
+            )
+        else:
+            staged_path, actual_dimensions = _stage_validated_image(
+                selected_candidate.download_url,
+                dst_path,
+                min_width=min_width,
+                min_height=min_height,
+                metadata_dimensions=metadata_dimensions,
+            )
+
+        if selected_candidate.license_tier not in (LICENSE_TIER_NO_ATTRIBUTION, LICENSE_TIER_ATTRIBUTION_REQUIRED):
+            raise ValueError("Missing or unknown candidate license tier. Refresh the candidate pool.")
+        if entry.get("attribution_required") and selected_candidate.license_tier == LICENSE_TIER_NO_ATTRIBUTION:
+            raise ValueError("Conflicting attribution evidence. Refresh the candidate pool.")
+        item_args = argparse.Namespace(
+            filename=target_filename,
+            slide=slide or str(request_meta.get("slide") or ""),
+            purpose=purpose or str(request_meta.get("purpose") or ""),
+            query=str(request_meta.get("query") or ""),
+            orientation=str(request_meta.get("orientation") or "any"),
+            required_terms=_parse_required_terms(
+                request_meta.get("required_terms")
+            ),
+            query_variants=_parse_query_variants(
+                request_meta.get("query_variants")
+            ),
+        )
+        source_item = _candidate_to_manifest_item(
+            selected_candidate,
+            item_args,
+            provider_name=selected_candidate.provider,
+            stage=str(meta.get("license_stage") or "all"),
+            actual_dimensions=actual_dimensions,
+            selection_method="visual-thumbnail",
+        )
+        source_item["status"] = "promoted"
+
+        _commit_staged_image(
+            staged_path,
+            dst_path,
+            lambda: write_sources_manifest(mpath, source_item),
+        )
+    except Exception as exc:
+        if not _is_recoverable_image_error(exc):
+            raise
+        raise RuntimeError(f"candidate promotion failed: {exc}") from exc
+    finally:
+        if staged_path is not None:
+            try:
+                staged_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
     print(f"  promoted: {candidate_filename} → {target_filename}", file=sys.stderr)
+    print(f"  manifest updated: {mpath}", file=sys.stderr)
+
+    # The selection marker must never move ahead of canonical provenance.
+    meta["selected"] = candidate_filename
+    try:
+        _write_json_atomic(cand_meta_path, meta)
+    except OSError as exc:
+        raise RuntimeError(
+            f"image was promoted, but {cand_meta_path} could not be updated: {exc}"
+        ) from exc
+
+    if queries_manifest_path is not None:
+        try:
+            _reconcile_query(queries_manifest_path, source_item)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise RuntimeError(
+                f"image was promoted, but query status could not be updated: {exc}"
+            ) from exc
+
     review = _write_review_copy(dst_path, output_dir / ".review", target_filename)
     if review is not None:
         print(f"  review copy: {review}", file=sys.stderr)
 
-    # Update candidates.json
-    meta["selected"] = candidate_filename
-    cand_meta_path.write_text(
-        json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
-    )
 
-    # Update image_sources.json
-    mpath = manifest_path or default_manifest_path(str(output_dir))
-    actual_dim = _measure_actual_image(dst_path)
-    w = actual_dim[0] if actual_dim else entry.get("width", 0)
-    h = actual_dim[1] if actual_dim else entry.get("height", 0)
+def _promote_batch(args: argparse.Namespace) -> int:
+    """Commit reviewed selections serially so each item sees the latest provenance."""
+    try:
+        source = args.promote_batch
+        data = json.loads(read_utf8_stdin() if source == "-" else Path(source).read_text(encoding="utf-8"))
+        items = data.get("items") if isinstance(data, dict) else data
+        if not isinstance(items, list) or not items:
+            raise ValueError("expected a non-empty array or an object with an 'items' array")
+    except (OSError, ValueError) as exc:
+        print(f"Error: --promote-batch {args.promote_batch}: {exc}", file=sys.stderr)
+        return 1
 
-    manifest = _read_existing_manifest(mpath)
-    items: list[dict] = list(manifest.get("items") or [])
+    output_dir = Path(args.output)
+    manifest = Path(args.manifest) if args.manifest else None
+    queries = Path(args.batch) if args.batch else None
+    targets: set[str] = set()
+    results = []
     for item in items:
-        if item.get("filename") == target_filename:
-            item["provider"] = entry["provider"]
-            item["title"] = entry["title"]
-            item["author"] = entry["author"]
-            item["source_page_url"] = entry["source_page_url"]
-            item["download_url"] = entry["download_url"]
-            item["license_name"] = entry["license_name"]
-            item["license_url"] = entry.get("license_url", "")
-            item["license_tier"] = entry["license_tier"]
-            item["attribution_required"] = entry.get("attribution_required", False)
-            # Recompute the credit from the promoted candidate — never carry the
-            # replaced image's attribution_text (wrong author/title/source).
-            item["attribution_text"] = build_attribution_text(
-                target_filename,
-                AssetCandidate(
-                    provider=entry.get("provider", ""),
-                    title=entry.get("title", ""),
-                    source_page_url=entry.get("source_page_url", ""),
-                    license_name=entry.get("license_name", ""),
-                    license_url=entry.get("license_url", ""),
-                    license_tier=entry.get("license_tier", ""),
-                    width=w,
-                    height=h,
-                    download_url=entry.get("download_url", ""),
-                    author=entry.get("author", ""),
-                ),
-            )
-            item["width"] = w
-            item["height"] = h
-            item.pop("metadata_dimensions", None)
-            item["status"] = "promoted"
-            break
-    manifest["items"] = items
-    manifest["generated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    mpath.write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
+        result = {"filename": None, "candidate": None, "status": "ok"}
+        try:
+            if not isinstance(item, dict):
+                raise ValueError("each selection must be an object")
+            for key in ("filename", "candidate", "purpose"):
+                value = item.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{key} must be a non-empty string")
+                if key in result:
+                    result[key] = value
+            slide = item.get("slide", "")
+            if isinstance(slide, int) and not isinstance(slide, bool) and slide > 0:
+                slide = str(slide)
+            if "slide" in item and (not isinstance(slide, str) or not slide.strip()):
+                raise ValueError("slide must be a non-empty identifier or positive integer")
+            strict = item.get("strict_no_attribution", False)
+            if not isinstance(strict, bool):
+                raise ValueError("strict_no_attribution must be a boolean")
+            target = item["filename"].casefold()
+            if target in targets:
+                raise ValueError("duplicate target filename (case-insensitive)")
+            targets.add(target)
+            # The shared image saver prints paths and dimensions to stdout.
+            with redirect_stdout(sys.stderr):
+                _promote_candidate(
+                    output_dir, item["filename"], item["candidate"],
+                    manifest_path=manifest, queries_manifest_path=queries,
+                    purpose=item["purpose"], slide=slide,
+                    strict_no_attribution=args.strict_no_attribution or strict,
+                )
+        except (OSError, ValueError, RuntimeError) as exc:
+            result.update(status="error", error=str(exc))
+        results.append(result)
+    print(json.dumps({"items": results}, ensure_ascii=False, separators=(",", ":")))
+    return int(any(row["status"] == "error" for row in results))
+
+
+# ---------------------------------------------------------------------------
+# Direct URL ingestion
+# ---------------------------------------------------------------------------
+
+
+def _manual_page_url(url: str, option: str) -> str:
+    """Validate the public page and keep credentials out of headers and manifests."""
+    try:
+        if urlsplit(url).username is not None:
+            raise ValueError("Use a URL without embedded credentials.")
+        prepared, _ = validate_url(url)
+        return prepared
+    except ValueError as exc:
+        raise ValueError(f"{option}: {exc}") from exc
+
+
+def _direct_url_candidate(
+    url: str,
+    *,
+    source_page: Optional[str],
+    author: str,
+    license_name: Optional[str],
+    license_url: Optional[str],
+    attribution: str,
+    strict_no_attribution: bool,
+) -> AssetCandidate:
+    """Resolve explicit terms before downloading. Only omission permits manual review."""
+    tier = "manual"
+    name = "unverified — direct URL"
+    if license_name is not None:
+        name = normalize_license_name(license_name)
+        tier = classify_license(name)
+        if not tier:
+            raise ValueError(f"Rejected or unknown --license {license_name!r}. Supply verified open terms.")
+        # A URL cannot rescue an unknown name, override a credit, or add restrictions.
+        if license_url and (
+            classify_license(name, license_url) != tier
+            or classify_license("", license_url) not in (None, tier)
+        ):
+            raise ValueError("Conflicting or prohibited --license-url. Check the terms for this image.")
+    if strict_no_attribution and tier != LICENSE_TIER_NO_ATTRIBUTION:
+        raise ValueError("--strict-no-attribution requires an explicit no-attribution --license for --from-url.")
+
+    author = author.strip()
+    if tier == LICENSE_TIER_ATTRIBUTION_REQUIRED:
+        if not author and attribution:
+            # Keep the credited byline separate from the CC token for the SVG checker.
+            byline = re.split(r"\bCC[ -]BY\b", attribution, maxsplit=1, flags=re.IGNORECASE)[0]
+            author = re.sub(r"^(?:photo )?by\s+", "", byline, flags=re.IGNORECASE).strip(" ,;:/|–—-(")
+        if not author or not (source_page or attribution):
+            raise ValueError("Provide a named --attribution or both --author and --source-page for CC BY images.")
+
+    if source_page is not None:
+        _manual_page_url(source_page, "--source-page")
+    if license_url is not None:
+        _manual_page_url(license_url, "--license-url")
+    return AssetCandidate(
+        provider="manual" if tier == "manual" else "direct-url",
+        title="",
+        source_page_url=source_page or url,
+        download_url=url,
+        author=author,
+        license_name=name,
+        license_url=license_url or "",
+        license_tier=tier,
     )
-    print(f"  manifest updated: {mpath}", file=sys.stderr)
-    return 0
-
-
-# ---------------------------------------------------------------------------
-# Manual URL replacement (model-agnostic)
-# ---------------------------------------------------------------------------
 
 
 def fetch_url_replace(
@@ -725,73 +1947,158 @@ def fetch_url_replace(
     url: str,
     manifest_path: Optional[Path] = None,
     *,
+    queries_manifest_path: Optional[Path] = None,
     slide: str = "",
     purpose: str = "",
     search_query: str = "",
     orientation: str = "",
     required_terms: tuple[str, ...] = (),
+    min_width: Optional[int] = None,
+    min_height: Optional[int] = None,
+    archival: bool = False,
+    referer: Optional[str] = None,
+    source_page: Optional[str] = None,
+    attribution: str = "",
+    author: str = "",
+    license_name: Optional[str] = None,
+    license_url: Optional[str] = None,
+    strict_no_attribution: bool = False,
 ) -> int:
-    """Download a user-supplied image URL into the target and record it.
-
-    The model-agnostic manual path: when an automated best match is not
-    suitable (or the running model cannot see images at all), a human finds a
-    good image, passes its URL, and it replaces the target. License is unknown
-    for an arbitrary URL, so the manifest marks it ``manual`` and notes that
-    verifying usage rights is the user's responsibility.
-    """
-    output_dir.mkdir(parents=True, exist_ok=True)
+    """Validate a selected public original and replace the image with its provenance."""
+    target_filename = _validate_bare_filename(
+        target_filename, field_name="target filename"
+    )
+    mpath = manifest_path or default_manifest_path(str(output_dir))
     dst_path = output_dir / target_filename
     try:
-        download_image(url, str(dst_path), headers={"User-Agent": USER_AGENT})
-    except (requests.RequestException, OSError, RuntimeError, ValueError) as exc:
+        row = _query_for_download(queries_manifest_path, dst_path, mpath)
+        strict_no_attribution = strict_no_attribution or row.get("strict_no_attribution", False)
+        candidate = _direct_url_candidate(
+            url, source_page=source_page, author=author, license_name=license_name,
+            license_url=license_url, attribution=attribution.strip(),
+            strict_no_attribution=strict_no_attribution,
+        )
+        if referer is not None:
+            referer = _manual_page_url(referer, "--referer").partition("#")[0]
+        existing_manifest = _read_existing_manifest(mpath)
+    except (RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    prior = next(
+        (
+            item
+            for item in existing_manifest.get("items", [])
+            if isinstance(item.get("filename"), str)
+            and item["filename"].casefold() == target_filename.casefold()
+        ),
+        {},
+    )
+    if prior and prior["filename"] != target_filename:
+        print(
+            f"Error: target filename casing {target_filename!r} conflicts with "
+            f"provenance filename {prior['filename']!r}.",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        inherited_required_terms = _parse_required_terms(
+            prior.get("required_terms")
+        )
+    except ValueError as exc:
+        print(
+            f"Error: existing provenance has invalid required_terms: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+    row_terms = _parse_required_terms(row.get("required_terms"))
+    final_required_terms = tuple(dict.fromkeys((*inherited_required_terms, *row_terms, *required_terms)))
+    min_width, min_height = _minimum_dimensions(min_width, min_height, archival=archival, row=row)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        staged_path, actual_dim = _stage_validated_image(
+            url,
+            dst_path,
+            min_width=min_width,
+            min_height=min_height,
+            enforce_thumbnail_floor=False,
+            public_only=True,
+            referer=referer,
+        )
+    except (
+        DownloadQualityError,
+        requests.RequestException,
+        OSError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
         print(f"Error: failed to download {url}: {exc}", file=sys.stderr)
         return 1
-    if not dst_path.exists():
-        print(f"Error: download produced no file at {dst_path}", file=sys.stderr)
+
+    item_args = argparse.Namespace(
+        filename=target_filename,
+        slide=prior.get("slide") or slide or row.get("slide", ""),
+        purpose=prior.get("purpose") or purpose or row.get("purpose", ""),
+        query=prior.get("search_query") or search_query or row.get("query", ""),
+        orientation=prior.get("orientation") or orientation or row.get("orientation", ""),
+        required_terms=final_required_terms,
+        query_variants=row.get("query_variants"),
+    )
+    item = _candidate_to_manifest_item(
+        candidate, item_args, provider_name=candidate.provider,
+        stage="no-attribution-only" if strict_no_attribution else "all",
+        actual_dimensions=actual_dim, selection_method="direct-url",
+    )
+    if candidate.license_tier == "manual":
+        item["status"] = "manual"
+        item["attribution_text"] = attribution
+        item["note"] = "Direct image URL; verifying usage rights is the user's responsibility."
+    elif attribution.strip():
+        credit = attribution.strip()
+        if candidate.license_tier == LICENSE_TIER_ATTRIBUTION_REQUIRED:
+            if candidate.author.casefold() not in credit.casefold():
+                credit = f"{candidate.author} — {credit}"
+            if candidate.license_name.casefold() not in credit.casefold():
+                credit = f"{credit} — {candidate.license_name}"
+        item["attribution_text"] = credit
+    if archival:
+        item["archival"] = True
+    if archival or (min_width, min_height) != (_DEFAULT_MIN_WIDTH, _DEFAULT_MIN_HEIGHT):
+        item.update(min_width=min_width, min_height=min_height)
+
+    try:
+        written = _commit_staged_image(
+            staged_path,
+            dst_path,
+            lambda: write_sources_manifest(mpath, item),
+        )
+    except (
+        OSError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
+        print(
+            f"Error: failed to replace {target_filename} and record provenance: {exc}",
+            file=sys.stderr,
+        )
         return 1
+    finally:
+        try:
+            staged_path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     print(f"  fetched: {url} -> {target_filename}", file=sys.stderr)
+    print(f"  manifest updated: {written}", file=sys.stderr)
+    if queries_manifest_path is not None:
+        try:
+            _reconcile_query(queries_manifest_path, item)
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"Error: image was saved, but query status could not be updated: {exc}", file=sys.stderr)
+            return 1
     review = _write_review_copy(dst_path, output_dir / ".review", target_filename)
     if review is not None:
         print(f"  review copy: {review}", file=sys.stderr)
-
-    actual_dim = _measure_actual_image(dst_path)
-    mpath = manifest_path or default_manifest_path(str(output_dir))
-    # Inherit page context (which slide / purpose / query this image serves)
-    # from the entry being replaced; override only source / license / size /
-    # status so the audit trail survives a manual swap.
-    prior = next(
-        (i for i in _read_existing_manifest(mpath).get("items", [])
-         if i.get("filename") == target_filename),
-        {},
-    )
-    item = {
-        "filename": target_filename,
-        "slide": prior.get("slide") or slide,
-        "purpose": prior.get("purpose") or purpose,
-        "search_query": prior.get("search_query") or search_query,
-        "orientation": prior.get("orientation") or orientation,
-        "provider": "manual",
-        "title": "",
-        "author": "",
-        "source_page_url": url,
-        "download_url": url,
-        "license_name": "unverified — user-supplied URL",
-        "license_url": "",
-        "license_tier": "manual",
-        "attribution_required": False,
-        "width": actual_dim[0] if actual_dim else 0,
-        "height": actual_dim[1] if actual_dim else 0,
-        "attribution_text": "",
-        "status": "manual",
-        "note": "Manually supplied image URL; verifying usage rights is the user's responsibility.",
-    }
-    inherited_required_terms = _parse_required_terms(prior.get("required_terms"))
-    final_required_terms = inherited_required_terms or required_terms
-    if final_required_terms:
-        item["required_terms"] = list(final_required_terms)
-    written = write_sources_manifest(mpath, item)
-    print(f"  manifest updated: {written}", file=sys.stderr)
     return 0
 
 
@@ -805,11 +2112,14 @@ def load_search_manifest(path: str) -> dict:
 
     Schema (top level): ``{"items": [ ... ]}``. Each item requires
     ``filename``, ``query``, ``status``. Optional per-item overrides:
-    ``slide``, ``purpose``, ``orientation``, ``provider``,
-    ``strict_no_attribution``, ``min_width``, ``min_height``, ``last_error``.
+    ``query_variants``, ``candidate_page``, ``slide``, ``purpose``,
+    ``orientation``, ``provider``, ``strict_no_attribution``, ``min_width``,
+    ``min_height``, ``last_error``.
     """
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"Cannot read {path}: {exc}") from exc
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"Invalid JSON in {path}: {exc.msg} "
@@ -825,7 +2135,7 @@ def load_search_manifest(path: str) -> dict:
     if not isinstance(items, list) or not items:
         raise ValueError(f"{path}: 'items' must be a non-empty array")
 
-    seen_filenames: set[str] = set()
+    seen_filenames: dict[str, str] = {}
     for i, item in enumerate(items):
         prefix = f"{path}: items[{i}]"
         if not isinstance(item, dict):
@@ -842,36 +2152,64 @@ def load_search_manifest(path: str) -> dict:
                 f"{prefix} status '{item['status']}' is invalid. "
                 f"Valid: {sorted(SEARCH_VALID_STATUSES)}"
             )
+        if not isinstance(item.get("strict_no_attribution", False), bool):
+            raise ValueError(f"{prefix} strict_no_attribution must be a boolean")
         if "required_terms" in item:
             try:
                 _parse_required_terms(item["required_terms"])
             except ValueError as exc:
                 raise ValueError(f"{prefix} {exc}") from exc
+        if "query_variants" in item:
+            try:
+                _parse_query_variants(item["query_variants"])
+            except ValueError as exc:
+                raise ValueError(f"{prefix} {exc}") from exc
+        if "candidate_page" in item:
+            candidate_page = item["candidate_page"]
+            if (
+                not isinstance(candidate_page, int)
+                or isinstance(candidate_page, bool)
+                or candidate_page < 1
+            ):
+                raise ValueError(
+                    f"{prefix} field 'candidate_page' must be a positive integer"
+                )
+        for dimension_field in ("min_width", "min_height"):
+            if dimension_field not in item:
+                continue
+            value = item[dimension_field]
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+            ):
+                raise ValueError(
+                    f"{prefix} field '{dimension_field}' must be a positive integer"
+                )
         fname = item["filename"]
-        if fname in seen_filenames:
-            raise ValueError(f"{prefix} duplicate filename '{fname}'")
-        seen_filenames.add(fname)
+        try:
+            _validate_bare_filename(fname)
+        except ValueError as exc:
+            raise ValueError(f"{prefix} {exc}") from exc
+        normalized_filename = fname.casefold()
+        if normalized_filename in seen_filenames:
+            raise ValueError(
+                f"{prefix} filename {fname!r} conflicts with "
+                f"{seen_filenames[normalized_filename]!r} (case-insensitive)"
+            )
+        seen_filenames[normalized_filename] = fname
 
     return data
 
 
 def save_search_manifest(path: str, data: dict) -> None:
     """Atomically write the batch manifest back (tmp file + rename)."""
-    target = Path(path)
-    fd, tmp_path = tempfile.mkstemp(
-        prefix=target.stem + ".", suffix=".tmp", dir=str(target.parent)
-    )
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-            f.write("\n")
-        os.replace(tmp_path, target)
-    except Exception:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
+        _write_json_atomic(path, data)
+    except OSError as exc:
+        raise RuntimeError(
+            f"cannot update image query manifest {path}: {exc}"
+        ) from exc
 
 
 def _resolve_search_concurrency(cli_value: Optional[int]) -> int:
@@ -890,63 +2228,171 @@ def _search_one_item(
     output_dir: Path,
     save_candidates: bool,
     max_candidates: int,
+    default_candidate_page: int,
     default_provider: Optional[str],
     default_strict: bool,
     default_min_width: int,
     default_min_height: int,
-) -> tuple[Optional[dict], Optional[str]]:
-    """Run the full search + download for one batch item (thread worker).
+) -> tuple[
+    Optional[dict],
+    Optional[str],
+    bool,
+    bool,
+    Optional[Path],
+    Optional[Path],
+]:
+    """Run one batch item's search or thumbnail-shortlist stage.
 
-    Returns ``(manifest_item, error)``. Only the network/disk work happens
-    here; all manifest writes are serialized by the caller.
+    Returns ``(manifest_item, message, retryable, selection_required,
+    staged_path, output_path)``.
+    Only network and staged-file work happens here; canonical replacement and
+    all manifest writes are serialized by the caller.
     """
+    filename = _validate_bare_filename(item["filename"])
     orientation = item.get("orientation", "any") or "any"
-    strict = bool(item.get("strict_no_attribution", default_strict))
+    strict = bool(default_strict or item.get("strict_no_attribution"))
     required_terms = _parse_required_terms(item.get("required_terms"))
+    candidate_page = int(item.get("candidate_page", default_candidate_page))
+    if max_candidates == 0 and candidate_page != 1:
+        raise ValueError(
+            "candidate_page must be 1 when max_candidates is 0"
+        )
     _warn_weak_required_terms(required_terms)
     request = ImageSearchRequest(
         query=item["query"],
         purpose=item.get("purpose", ""),
         orientation="" if orientation == "any" else orientation,
-        filename=item["filename"],
+        filename=filename,
         slide=item.get("slide", ""),
         min_width=int(item.get("min_width", default_min_width)),
         min_height=int(item.get("min_height", default_min_height)),
         required_terms=required_terms,
+        query_variants=_parse_query_variants(item.get("query_variants")),
     )
 
     pinned = item.get("provider") or default_provider
     providers = [pinned] if pinned else _default_provider_chain()
-    output_path = output_dir / item["filename"]
+    output_path = output_dir / filename
 
-    candidate, provider_name, stage = search_and_download(
+    result = search_and_download(
         providers,
         request,
         output_path=output_path,
         strict_no_attribution=strict,
         save_candidates=save_candidates,
         max_candidates=max_candidates,
+        candidate_page=candidate_page,
+        provider_is_explicit=bool(pinned),
     )
-    if candidate is None:
-        return None, "no acceptable candidate across all providers/stages"
+    if result.selection_required:
+        sheet = result.review_sheet or (
+            output_dir / "candidates" / Path(filename).stem / "review_sheet.jpg"
+        )
+        return (
+            {
+                "candidate_page": result.candidate_page,
+                "candidate_count": result.candidate_count,
+                "candidate_total": result.candidate_total,
+                "has_more_candidates": result.has_more_candidates,
+                "next_candidate_page": (
+                    result.candidate_page + 1
+                    if result.has_more_candidates
+                    else None
+                ),
+                "review_sheet": (
+                    f"candidates/{Path(filename).stem}/{sheet.name}"
+                ),
+            },
+            (
+                f"{result.candidate_count}/{result.candidate_total} thumbnail "
+                f"candidate(s), page {result.candidate_page}: {sheet}"
+                + (
+                    f"; next page: {result.candidate_page + 1}"
+                    if result.has_more_candidates
+                    else "; pool exhausted"
+                )
+            ),
+            False,
+            True,
+            None,
+            None,
+        )
+    if result.candidate is None:
+        return (
+            None,
+            result.error or "search failed",
+            result.failure_kind == SEARCH_FAILURE_RETRYABLE,
+            False,
+            None,
+            None,
+        )
+    if result.staged_path is None or result.output_path is None:
+        return (
+            None,
+            "search succeeded without a staged output",
+            True,
+            False,
+            None,
+            None,
+        )
 
-    actual_dimensions = _measure_actual_image(output_path)
-    item_args = argparse.Namespace(
-        filename=item["filename"],
-        slide=item.get("slide", ""),
-        purpose=item.get("purpose", ""),
-        query=item["query"],
-        orientation=orientation,
-        required_terms=request.required_terms,
+    try:
+        item_args = argparse.Namespace(
+            filename=filename,
+            slide=item.get("slide", ""),
+            purpose=item.get("purpose", ""),
+            query=item["query"],
+            orientation=orientation,
+            required_terms=request.required_terms,
+            query_variants=request.query_variants,
+        )
+        manifest_item = _candidate_to_manifest_item(
+            result.candidate,
+            item_args,
+            provider_name=result.provider_name or "",
+            stage=result.stage or "",
+            actual_dimensions=result.actual_dimensions,
+        )
+        return (
+            manifest_item,
+            None,
+            False,
+            False,
+            result.staged_path,
+            result.output_path,
+        )
+    except Exception:
+        if result.staged_path is not None:
+            try:
+                result.staged_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+
+
+def _validate_sourced_image(
+    path: Path, row: dict, source: dict, default_min_width: int, default_min_height: int,
+) -> bool:
+    """Replay direct URL size contracts without exempting provider originals."""
+    direct = source.get("provider") in ("direct-url", "manual")
+    archival = source.get("archival") is True
+    dimensions = ("min_width", "min_height")
+    if direct and (archival or any(key in source or key in row for key in dimensions)):
+        for key in dimensions:
+            value = source.get(key)
+            if value is not None and (type(value) is not int or value < 1):
+                raise RuntimeError(f"invalid {key} in image_sources.json for {path.name}")
+        width, height = _minimum_dimensions(
+            source.get("min_width"), source.get("min_height"), archival=archival, row=row,
+        )
+        return _validate_downloaded_quality(
+            path, min_width=width, min_height=height, enforce_thumbnail_floor=False,
+        )
+    return _validate_downloaded_quality(
+        path,
+        min_width=row.get("min_width", default_min_width),
+        min_height=row.get("min_height", default_min_height),
     )
-    manifest_item = _candidate_to_manifest_item(
-        candidate,
-        item_args,
-        provider_name=provider_name,
-        stage=stage,
-        actual_dimensions=actual_dimensions,
-    )
-    return manifest_item, None
 
 
 def run_search_manifest(
@@ -958,20 +2404,88 @@ def run_search_manifest(
     concurrency: int,
     save_candidates: bool,
     max_candidates: int,
+    candidate_page: int,
     default_provider: Optional[str],
     default_strict: bool,
     default_min_width: int,
     default_min_height: int,
-) -> tuple[int, int, int]:
+) -> tuple[int, int, int, int, int]:
     """Process all Pending/Failed rows concurrently with a bounded pool.
 
     On success the rich provenance entry is appended to ``image_sources.json``
     (the credit source of truth) and the row's status flips to ``Sourced``.
-    A row that exhausts the provider/stage chain becomes ``Needs-Manual``
-    (terminal). Status is written back after each completion, so an interrupt
-    preserves finished rows. Returns ``(sourced, needs_manual, skipped)``.
+    Thumbnail-only rows become ``Needs-Selection`` until promoted or re-queried.
+    A row that exhausts the provider/stage chain becomes ``Needs-Manual``.
+    Status is written back after each completion, so an interrupt preserves
+    finished rows. Returns
+    ``(sourced, needs_selection, needs_manual, failed, skipped)``.
     """
+    sources_manifest = _read_existing_manifest(sources_manifest_path)
     items = manifest["items"]
+
+    sources = {item["filename"].casefold(): item for item in sources_manifest.get("items", [])}
+    repaired_sourced = False
+    for item in items:
+        if item["status"] != SEARCH_STATUS_SOURCED:
+            continue
+        filename = item["filename"]
+        target_path = output_dir / filename
+        reasons: list[str] = []
+        source = sources.get(filename.casefold(), {})
+        if not source:
+            reasons.append("image_sources.json has no matching provenance entry")
+        elif source["filename"] != filename:
+            reasons.append(
+                "image_sources.json filename casing does not match "
+                f"({source['filename']!r} vs {filename!r})"
+            )
+        elif (default_strict or item.get("strict_no_attribution")) and (
+            source.get("license_tier") != LICENSE_TIER_NO_ATTRIBUTION or source.get("attribution_required")
+        ):
+            reasons.append("strict mode requires a no-attribution license")
+        if not target_path.is_file():
+            reasons.append("target file is missing")
+        else:
+            try:
+                target_is_valid = _validate_sourced_image(
+                    target_path, item, source, default_min_width, default_min_height,
+                )
+            except RuntimeError as exc:
+                reasons.append(f"target validation unavailable: {exc}")
+            else:
+                if not target_is_valid:
+                    reasons.append(
+                        "target file is unreadable or below requested dimensions"
+                    )
+        if reasons:
+            item["status"] = SEARCH_STATUS_FAILED
+            item["last_error"] = (
+                "Sourced state validation failed: " + "; ".join(reasons)
+            )[:500]
+            repaired_sourced = True
+            print(f"  [RETRY] {filename} — {item['last_error']}")
+    if repaired_sourced:
+        save_search_manifest(manifest_path, manifest)
+
+    if candidate_page > 1:
+        # An explicit page on the command line continues every shortlisted
+        # row; Needs-Selection is otherwise terminal, so without this the
+        # flag would silently do nothing.
+        advanced = 0
+        for item in items:
+            if item["status"] != SEARCH_STATUS_NEEDS_SELECTION:
+                continue
+            item["candidate_page"] = candidate_page
+            item["status"] = SEARCH_STATUS_PENDING
+            advanced += 1
+        if advanced:
+            print(
+                f"[Batch] --candidate-page {candidate_page}: {advanced} "
+                "Needs-Selection row(s) rerun at that page; set one row's "
+                "candidate_page in the manifest instead to advance only it."
+            )
+            save_search_manifest(manifest_path, manifest)
+
     pending_idx = [
         i for i, it in enumerate(items)
         if it["status"] in SEARCH_RETRYABLE_STATUSES
@@ -982,9 +2496,9 @@ def run_search_manifest(
     if total == 0:
         print(
             f"[Batch] Nothing to do — all {len(items)} row(s) already in a "
-            "terminal state (Sourced / Needs-Manual)."
+            "terminal state (Sourced / Needs-Selection / Needs-Manual)."
         )
-        return 0, 0, skipped
+        return 0, 0, 0, 0, skipped
 
     print(
         f"\n[Batch] {total} row(s) to search, {skipped} already done. "
@@ -992,51 +2506,161 @@ def run_search_manifest(
     )
 
     sourced_count = 0
+    needs_selection_count = 0
     needs_manual_count = 0
+    failed_count = 0
     write_lock = threading.Lock()
 
     def _one(idx: int):
         try:
-            manifest_item, error = _search_one_item(
-                items[idx],
-                output_dir=output_dir,
-                save_candidates=save_candidates,
-                max_candidates=max_candidates,
-                default_provider=default_provider,
-                default_strict=default_strict,
-                default_min_width=default_min_width,
-                default_min_height=default_min_height,
+            manifest_item, error, retryable, selection_required, staged_path, target_path = (
+                _search_one_item(
+                    items[idx],
+                    output_dir=output_dir,
+                    save_candidates=save_candidates,
+                    max_candidates=max_candidates,
+                    default_candidate_page=candidate_page,
+                    default_provider=default_provider,
+                    default_strict=default_strict,
+                    default_min_width=default_min_width,
+                    default_min_height=default_min_height,
+                )
             )
-            return idx, manifest_item, error
+            return (
+                idx,
+                manifest_item,
+                error,
+                retryable,
+                selection_required,
+                staged_path,
+                target_path,
+            )
         except Exception as exc:  # noqa: BLE001 — provider code raises freely
-            return idx, None, str(exc)[:500]
+            return idx, None, str(exc)[:500], True, False, None, None
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as ex:
-        futures = [ex.submit(_one, i) for i in pending_idx]
-        for fut in concurrent.futures.as_completed(futures):
-            idx, manifest_item, error = fut.result()
-            item = items[idx]
-            with write_lock:
-                if manifest_item is not None:
-                    write_sources_manifest(sources_manifest_path, manifest_item)
-                    item["status"] = SEARCH_STATUS_SOURCED
-                    item["provider"] = manifest_item.get("provider", "")
-                    item["license_tier"] = manifest_item.get("license_tier", "")
-                    item.pop("last_error", None)
-                    sourced_count += 1
-                    print(f"  [OK]   {item['filename']} ({item['provider']})")
-                else:
-                    item["status"] = SEARCH_STATUS_NEEDS_MANUAL
-                    item["last_error"] = error or "search failed"
-                    needs_manual_count += 1
-                    print(f"  [MANUAL] {item['filename']} — {item['last_error']}")
-                save_search_manifest(manifest_path, manifest)
+    futures: list[concurrent.futures.Future] = []
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as ex:
+            futures = [ex.submit(_one, i) for i in pending_idx]
+            for fut in concurrent.futures.as_completed(futures):
+                (
+                    idx,
+                    manifest_item,
+                    error,
+                    retryable,
+                    selection_required,
+                    staged_path,
+                    target_path,
+                ) = fut.result()
+                item = items[idx]
+                with write_lock:
+                    if (
+                        manifest_item is not None
+                        and staged_path is not None
+                        and target_path is not None
+                    ):
+                        try:
+                            _commit_staged_image(
+                                staged_path,
+                                target_path,
+                                lambda: write_sources_manifest(
+                                    sources_manifest_path,
+                                    manifest_item,
+                                ),
+                            )
+                        except Exception as exc:
+                            if not _is_recoverable_image_error(exc):
+                                raise
+                            item["status"] = SEARCH_STATUS_FAILED
+                            item["last_error"] = (
+                                f"canonical/provenance commit failed: {exc}"
+                            )[:500]
+                            _clear_candidate_selection_outputs(item)
+                            failed_count += 1
+                            print(
+                                f"  [FAIL] {item['filename']} — "
+                                f"{item['last_error']}"
+                            )
+                        else:
+                            _mark_sourced(item, manifest_item)
+                            sourced_count += 1
+                            review = _write_review_copy(
+                                target_path,
+                                output_dir / ".review",
+                                target_path.name,
+                            )
+                            if review is not None:
+                                print(
+                                    f"  review copy: {review}",
+                                    file=sys.stderr,
+                                )
+                            print(
+                                f"  [OK]   {item['filename']} "
+                                f"({item['provider']})"
+                            )
+                    elif selection_required:
+                        item["status"] = SEARCH_STATUS_NEEDS_SELECTION
+                        _clear_candidate_selection_outputs(item)
+                        # The row's own `provider` is the caller's pin; the
+                        # next candidate page must search the same provider.
+                        pinned_provider = item.get("provider")
+                        if manifest_item is not None:
+                            item.update(manifest_item)
+                        item.pop("last_error", None)
+                        item.pop("provider", None)
+                        item.pop("license_tier", None)
+                        if pinned_provider:
+                            item["provider"] = pinned_provider
+                        needs_selection_count += 1
+                        print(f"  [REVIEW] {item['filename']} — {error}")
+                    elif retryable:
+                        item["status"] = SEARCH_STATUS_FAILED
+                        item["last_error"] = error or "provider/download failure"
+                        _clear_candidate_selection_outputs(item)
+                        failed_count += 1
+                        print(
+                            f"  [FAIL] {item['filename']} — {item['last_error']}"
+                        )
+                    else:
+                        item["status"] = SEARCH_STATUS_NEEDS_MANUAL
+                        item["last_error"] = error or "search failed"
+                        _clear_candidate_selection_outputs(item)
+                        needs_manual_count += 1
+                        print(
+                            f"  [MANUAL] {item['filename']} — "
+                            f"{item['last_error']}"
+                        )
+                    save_search_manifest(manifest_path, manifest)
+    finally:
+        # Workers only stage files. Any result not committed because of an
+        # interrupt or a later manifest error must not leave candidate residue.
+        for future in futures:
+            if not future.done():
+                continue
+            try:
+                outcome = future.result()
+            except BaseException:
+                continue
+            staged_path = outcome[5]
+            if staged_path is not None:
+                try:
+                    staged_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     print(
-        f"\n[Batch] Done: {sourced_count} sourced / {needs_manual_count} "
-        f"needs-manual ({skipped} pre-skipped). Manifest: {manifest_path}"
+        f"\n[Batch] Done: {sourced_count} sourced / "
+        f"{needs_selection_count} needs-selection / {failed_count} failed / "
+        f"{needs_manual_count} needs-manual ({skipped} pre-skipped). "
+        f"Manifest: {manifest_path}"
     )
-    return sourced_count, needs_manual_count, skipped
+    return (
+        sourced_count,
+        needs_selection_count,
+        needs_manual_count,
+        failed_count,
+        skipped,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1044,11 +2668,27 @@ def run_search_manifest(
 # ---------------------------------------------------------------------------
 
 
+class _ImageSearchParser(argparse.ArgumentParser):
+    def parse_args(
+        self,
+        args: Optional[list[str]] = None,
+        namespace: Optional[argparse.Namespace] = None,
+    ) -> argparse.Namespace:
+        """Keep numeric defaults for parser callers and honor either flag order."""
+        parsed = super().parse_args(args, namespace)
+        parsed.explicit_min_width = parsed.min_width
+        parsed.explicit_min_height = parsed.min_height
+        parsed.min_width, parsed.min_height = _minimum_dimensions(
+            parsed.min_width, parsed.min_height, archival=parsed.archival,
+        )
+        return parsed
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _ImageSearchParser(
         description=(
-            "Search openly-licensed web images and download a single best match. "
-            "Sister to image_gen.py."
+            "Search openly-licensed web images, shortlist thumbnails, or "
+            "download selected originals. Sister to image_gen.py."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -1056,7 +2696,17 @@ def build_parser() -> argparse.ArgumentParser:
         "query",
         nargs="?",
         default=None,
-        help="Search query (2-5 keywords work best). Omit in --batch mode.",
+        help="Search query (1-4 concrete keywords work best). Omit in --batch mode.",
+    )
+    parser.add_argument(
+        "--query-variant",
+        action="append",
+        default=None,
+        metavar="QUERY",
+        help=(
+            "Add a materially different spelling, translation, or entity "
+            "query. Repeatable; results are aggregated and deduplicated."
+        ),
     )
     parser.add_argument(
         "--filename",
@@ -1064,7 +2714,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Local filename for the chosen image (e.g. cover_bg.jpg). "
             "Required for single-query, --promote, and --from-url modes; "
-            "ignored in --batch."
+            "supply per item in batch modes."
         ),
     )
     parser.add_argument(
@@ -1102,21 +2752,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict-no-attribution",
         action="store_true",
         help=(
-            "Refuse CC BY / CC BY-SA results. If no attribution-free match is "
-            "downloadable, exit non-zero."
+            "Accept only no-attribution licenses, including for --from-url. "
+            "A batch row cannot disable this requirement."
         ),
     )
     parser.add_argument(
         "--min-width",
         type=int,
-        default=1200,
-        help="Minimum acceptable image width in pixels (default: 1200).",
+        help=f"Minimum acceptable image width in pixels (default: {_DEFAULT_MIN_WIDTH}).",
     )
     parser.add_argument(
         "--min-height",
         type=int,
-        default=800,
-        help="Minimum acceptable image height in pixels (default: 800).",
+        help=f"Minimum acceptable image height in pixels (default: {_DEFAULT_MIN_HEIGHT}).",
     )
     parser.add_argument(
         "--require-terms",
@@ -1142,7 +2790,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Process a batch of search requests from an image_queries.json "
             "manifest concurrently, writing provenance into image_sources.json "
-            "and status back into the queries manifest."
+            "and status back into the queries manifest. With --from-url, "
+            "--promote or --promote-batch, reconcile selected rows to Sourced."
         ),
     )
     parser.add_argument(
@@ -1160,25 +2809,46 @@ def build_parser() -> argparse.ArgumentParser:
         "--save-candidates",
         action="store_true",
         help=(
-            "Opt-in: also save a small candidate pool to candidates/<stem>/ "
-            "(with downscaled review copies) so a better fit can be promoted "
-            "when the best match fails visual confirmation. Default: only the "
-            "best match is downloaded."
+            "Thumbnail-selection mode: save one ranked page of review-eligible "
+            "previews and a labeled contact sheet, but download no original. "
+            "Use --promote or --promote-batch after visual selection."
         ),
     )
     parser.add_argument(
         "--max-candidates",
         type=int,
-        default=4,
-        help="Max candidates to save when --save-candidates is set (default: 4).",
+        default=DEFAULT_CANDIDATE_PAGE_SIZE,
+        help=(
+            "Thumbnail page size with --save-candidates (default: "
+            f"{DEFAULT_CANDIDATE_PAGE_SIZE}); 0 explicitly keeps every "
+            "qualified candidate."
+        ),
+    )
+    parser.add_argument(
+        "--candidate-page",
+        type=int,
+        default=1,
+        help=(
+            "Ranked thumbnail page to fetch with --save-candidates "
+            "(default: 1). Batch items may override this with candidate_page."
+        ),
     )
     parser.add_argument(
         "--promote",
         default=None,
         metavar="CANDIDATE_FILE",
         help=(
-            "Promote a candidate to replace the primary image. "
+            "Download one selected candidate original and make it primary. "
             "Example: --promote candidate_03.jpg --filename 05_wulong.jpg -o images/"
+        ),
+    )
+    parser.add_argument(
+        "--promote-batch",
+        metavar="JSON_FILE_OR_DASH",
+        help=(
+            "Promote a JSON array of reviewed selections (or an items object) "
+            "from a file or '-' for stdin. Each row needs candidate, filename, "
+            "and purpose. Optional fields are slide and strict_no_attribution."
         ),
     )
     parser.add_argument(
@@ -1186,9 +2856,39 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="URL",
         help=(
-            "Manual replacement: download a user-supplied image URL into "
-            "--filename and record it (license marked 'manual'). Works without "
-            "a multimodal model. Example: --from-url https://… --filename team.jpg -o images/"
+            "Download one public image into --filename. Supply verified terms "
+            "with --license or leave the license unverified (manual)."
+        ),
+    )
+    parser.add_argument(
+        "--referer", metavar="URL",
+        help="Send this public HTTP(S) page as the Referer header for --from-url only.",
+    )
+    parser.add_argument(
+        "--source-page", metavar="URL",
+        help="Record the public source page for --from-url. No Referer is sent unless explicitly set.",
+    )
+    parser.add_argument(
+        "--author", metavar="NAME",
+        help="Record the image creator or credited organization for --from-url.",
+    )
+    parser.add_argument(
+        "--license", dest="license_name", metavar="NAME",
+        help="Classify the explicit --from-url license, e.g. CC0 or 'CC BY 4.0'. Reject unknown terms.",
+    )
+    parser.add_argument(
+        "--license-url", metavar="URL",
+        help="Record the public terms URL for --from-url. Does not replace --license.",
+    )
+    parser.add_argument(
+        "--attribution", metavar="TEXT",
+        help="Record a named credit for --from-url. For CC BY, supply this or --author and --source-page.",
+    )
+    parser.add_argument(
+        "--archival", action="store_true",
+        help=(
+            f"Use {_ARCHIVAL_MIN_WIDTH}x{_ARCHIVAL_MIN_HEIGHT} minimums for --from-url. "
+            "Explicit --min-width and --min-height override each axis."
         ),
     )
     return parser
@@ -1212,9 +2912,47 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    try:
+        if args.filename:
+            args.filename = _validate_bare_filename(args.filename)
+        if args.promote:
+            args.promote = _validate_bare_filename(
+                args.promote, field_name="--promote candidate filename"
+            )
+    except ValueError as exc:
+        parser.error(str(exc))
+    direct_options = (
+        args.referer, args.source_page, args.attribution, args.author, args.license_name, args.license_url,
+    )
+    if args.archival or any(value is not None for value in direct_options):
+        if not args.from_url or args.promote or args.promote_batch is not None:
+            parser.error(
+                "--referer, --source-page, --author, --license, --license-url, "
+                "--attribution and --archival require --from-url mode"
+            )
+    if args.min_width < 1 or args.min_height < 1:
+        parser.error("--min-width and --min-height must both be positive integers")
+    if args.max_candidates < 0:
+        parser.error("--max-candidates must be zero or a positive integer")
+    if args.candidate_page < 1:
+        parser.error("--candidate-page must be a positive integer")
+    if args.max_candidates == 0 and args.candidate_page != 1:
+        parser.error("--candidate-page must be 1 when --max-candidates is 0")
+    if args.batch and args.query and not args.promote and not args.from_url:
+        parser.error(
+            "a positional query is not used in --batch mode; put the query in "
+            "the manifest row, or drop --batch for a single-query search"
+        )
+
     output_dir = Path(args.output)
 
     # --- Promote mode ---
+    if args.promote_batch is not None:
+        if args.query or args.promote or args.from_url or args.save_candidates:
+            parser.error("--promote-batch cannot be combined with search or single-image modes")
+        if args.filename or args.purpose or args.slide:
+            parser.error("--promote-batch takes filename, purpose and optional slide per item")
+        return _promote_batch(args)
     if args.promote:
         if not args.filename:
             parser.error("--filename is required in --promote mode")
@@ -1223,9 +2961,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             args.filename,
             args.promote,
             manifest_path=Path(args.manifest) if args.manifest else None,
+            queries_manifest_path=Path(args.batch) if args.batch else None,
+            purpose=args.purpose,
+            slide=args.slide,
+            strict_no_attribution=args.strict_no_attribution,
         )
 
-    # --- Manual URL replacement ---
+    if args.batch and args.output == ".":
+        output_dir = Path(args.batch).parent
+
+    # --- Direct URL ingestion ---
     if args.from_url:
         if not args.filename:
             parser.error("--filename is required with --from-url")
@@ -1234,11 +2979,22 @@ def main(argv: Optional[list[str]] = None) -> int:
             args.filename,
             args.from_url,
             manifest_path=Path(args.manifest) if args.manifest else None,
+            queries_manifest_path=Path(args.batch) if args.batch else None,
             slide=args.slide,
             purpose=args.purpose,
             search_query=args.query or "",
             orientation="" if args.orientation == "any" else args.orientation,
             required_terms=_parse_required_terms(args.require_terms),
+            min_width=args.explicit_min_width,
+            min_height=args.explicit_min_height,
+            archival=args.archival,
+            referer=args.referer,
+            source_page=args.source_page,
+            attribution=args.attribution or "",
+            author=args.author or "",
+            license_name=args.license_name,
+            license_url=args.license_url,
+            strict_no_attribution=args.strict_no_attribution,
         )
 
     # --- Batch mode ---
@@ -1251,23 +3007,21 @@ def main(argv: Optional[list[str]] = None) -> int:
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
-        batch_output_dir = (
-            output_dir if args.output != "." else Path(args.batch).parent
-        )
-        batch_output_dir.mkdir(parents=True, exist_ok=True)
+        output_dir.mkdir(parents=True, exist_ok=True)
         sources_manifest_path = (
             Path(args.manifest) if args.manifest
-            else default_manifest_path(str(batch_output_dir))
+            else default_manifest_path(str(output_dir))
         )
         try:
-            _, needs_manual, _ = run_search_manifest(
+            _, needs_selection, needs_manual, failed, _ = run_search_manifest(
                 manifest,
                 args.batch,
-                output_dir=batch_output_dir,
+                output_dir=output_dir,
                 sources_manifest_path=sources_manifest_path,
                 concurrency=_resolve_search_concurrency(args.concurrency),
                 save_candidates=args.save_candidates,
                 max_candidates=args.max_candidates,
+                candidate_page=args.candidate_page,
                 default_provider=args.provider,
                 default_strict=args.strict_no_attribution,
                 default_min_width=args.min_width,
@@ -1276,92 +3030,208 @@ def main(argv: Optional[list[str]] = None) -> int:
         except KeyboardInterrupt:
             print("\n\nInterrupted by user. Partial progress preserved in manifest.")
             return 130
-        # Mirror image_gen.py: a non-zero code flags rows that need manual
-        # attention. It is a signal, not a halt — the workflow (image-base.md
-        # §6) surfaces Needs-Manual rows and continues regardless.
-        return 1 if needs_manual else 0
+        except RuntimeError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if needs_selection:
+            print(
+                f"[Batch] {needs_selection} row(s) await thumbnail selection."
+            )
+        # A successfully prepared shortlist is an intermediate success. Only
+        # provider failures or exhausted/manual rows make acquisition fail.
+        return 1 if needs_manual or failed else 0
 
     # --- Single-query search mode ---
     if not args.query:
-        parser.error("query is required unless --batch, --promote, or --from-url is used")
+        parser.error("query is required unless --batch, --promote, --promote-batch or --from-url is used")
     if not args.filename:
         parser.error("--filename is required in single-query mode")
 
+    saved_request = _load_saved_candidate_request(output_dir, args.filename)
+    if args.candidate_page > 1 and saved_request is None:
+        parser.error(
+            f"--candidate-page {args.candidate_page} continues an existing "
+            f"candidate pool, but none was saved for {args.filename!r}; run "
+            "page 1 with --save-candidates first"
+        )
+    if saved_request is not None and args.candidate_page > 1:
+        saved_query = str(saved_request.get("query") or "")
+        if saved_query and saved_query != args.query:
+            parser.error(
+                f"--candidate-page {args.candidate_page} must keep the pool's "
+                f"query {saved_query!r}; a changed query starts a new page-1 "
+                "pool instead"
+            )
+    required_terms = _parse_required_terms(args.require_terms)
+    query_variants = _parse_query_variants(args.query_variant)
+    orientation = "" if args.orientation == "any" else args.orientation
+    min_width = args.min_width
+    min_height = args.min_height
+    if saved_request is not None and args.candidate_page > 1:
+        inherited: list[str] = []
+        if not required_terms and saved_request.get("required_terms"):
+            required_terms = _parse_required_terms(saved_request["required_terms"])
+            inherited.append(f"required_terms={list(required_terms)}")
+        if not query_variants and saved_request.get("query_variants"):
+            query_variants = _parse_query_variants(saved_request["query_variants"])
+            inherited.append(f"query_variants={list(query_variants)}")
+        saved_orientation = str(saved_request.get("orientation") or "any")
+        if not orientation and saved_orientation != "any":
+            orientation = saved_orientation
+            inherited.append(f"orientation={orientation}")
+        for field in ("min_width", "min_height"):
+            saved_value = saved_request.get(field)
+            if (
+                isinstance(saved_value, int)
+                and not isinstance(saved_value, bool)
+                and saved_value > 0
+                and getattr(args, field) == parser.get_default(field)
+                and saved_value != getattr(args, field)
+            ):
+                if field == "min_width":
+                    min_width = saved_value
+                else:
+                    min_height = saved_value
+                inherited.append(f"{field}={saved_value}")
+        if inherited:
+            print(
+                "  continuing the saved candidate pool; inherited "
+                + ", ".join(inherited),
+                file=sys.stderr,
+            )
     request = ImageSearchRequest(
         query=args.query,
         purpose=args.purpose,
-        orientation="" if args.orientation == "any" else args.orientation,
+        orientation=orientation,
         filename=args.filename,
         slide=args.slide,
-        min_width=args.min_width,
-        min_height=args.min_height,
-        required_terms=_parse_required_terms(args.require_terms),
+        min_width=min_width,
+        min_height=min_height,
+        required_terms=required_terms,
+        query_variants=query_variants,
     )
     _warn_weak_required_terms(request.required_terms)
 
     providers = [args.provider] if args.provider else _default_provider_chain()
 
+    manifest_path = (
+        Path(args.manifest) if args.manifest else default_manifest_path(args.output)
+    )
+    try:
+        _read_existing_manifest(manifest_path)
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / args.filename
 
     print(f"Searching providers: {', '.join(providers)}", file=sys.stderr)
-    candidate, provider_name, stage = search_and_download(
+    result = search_and_download(
         providers,
         request,
         output_path=output_path,
         strict_no_attribution=args.strict_no_attribution,
         save_candidates=args.save_candidates,
         max_candidates=args.max_candidates,
+        candidate_page=args.candidate_page,
+        provider_is_explicit=bool(args.provider),
     )
 
-    if candidate is None:
+    if result.selection_required:
+        continuation = (
+            f" Next page: --candidate-page {result.candidate_page + 1}."
+            if result.has_more_candidates
+            else " Candidate pool exhausted."
+        )
         print(
-            "No acceptable candidates could be downloaded across all "
-            "providers/filters. Try a shorter query, use default attribution "
-            "mode if strict mode is enabled, or set an API key for a keyed provider.",
+            f"  [REVIEW] {result.candidate_count}/{result.candidate_total} "
+            f"thumbnail candidate(s), page {result.candidate_page}: "
+            f"{result.review_sheet}.{continuation}",
+            file=sys.stderr,
+        )
+        print(
+            "  No original image or provenance record was written. "
+            "Select one with --promote, or change the query and shortlist again.",
+            file=sys.stderr,
+        )
+        return 0
+
+    if result.candidate is None:
+        print(
+            f"{result.error or 'Image search failed'}. "
+            "Try a shorter query, use default attribution mode if strict mode "
+            "is enabled, or set an API key for a keyed provider.",
             file=sys.stderr,
         )
         return 1
 
     print(
-        f"  picked: {candidate.title!r} from {provider_name} "
-        f"({candidate.license_name or 'no license string'}, "
-        f"{candidate.license_tier})",
+        f"  picked: {result.candidate.title!r} from {result.provider_name} "
+        f"({result.candidate.license_name or 'no license string'}, "
+        f"{result.candidate.license_tier})",
         file=sys.stderr,
     )
 
-    # Measure what was actually written to disk; upstream metadata can be
+    # The staged file has already been measured; upstream metadata can still be
     # off (e.g. Openverse aggregates rawpixel which only exposes previews).
-    actual_dimensions = _measure_actual_image(output_path)
+    actual_dimensions = result.actual_dimensions
     if (
         actual_dimensions is not None
-        and candidate.width
-        and candidate.height
+        and result.candidate.width
+        and result.candidate.height
         and actual_dimensions[0] * actual_dimensions[1]
-        < 0.5 * candidate.width * candidate.height
+        < 0.5 * result.candidate.width * result.candidate.height
     ):
         print(
             f"\n[!] Downloaded image is much smaller than upstream metadata "
             f"({actual_dimensions[0]}x{actual_dimensions[1]} vs "
-            f"{candidate.width}x{candidate.height}). The provider likely "
-            f"only exposes a preview here. Layout based on the manifest's "
+            f"{result.candidate.width}x{result.candidate.height}). The provider "
+            f"likely only exposes a preview here. Layout based on the manifest's "
             f"width/height will be accurate; the metadata_dimensions field "
             f"is preserved for reference.",
             file=sys.stderr,
         )
 
-    item = _candidate_to_manifest_item(
-        candidate,
-        args,
-        provider_name=provider_name,
-        stage=stage,
-        actual_dimensions=actual_dimensions,
+    if result.staged_path is None or result.output_path is None:
+        print("Error: image search returned no staged output.", file=sys.stderr)
+        if result.staged_path is not None:
+            try:
+                result.staged_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return 1
+    try:
+        item = _candidate_to_manifest_item(
+            result.candidate,
+            args,
+            provider_name=result.provider_name or "",
+            stage=result.stage or "",
+            actual_dimensions=actual_dimensions,
+        )
+        written = _commit_staged_image(
+            result.staged_path,
+            result.output_path,
+            lambda: write_sources_manifest(manifest_path, item),
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        try:
+            result.staged_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    print(f"  manifest: {written}", file=sys.stderr)
+    review = _write_review_copy(
+        result.output_path,
+        result.output_path.parent / ".review",
+        result.output_path.name,
     )
-    manifest_path = Path(args.manifest) if args.manifest else default_manifest_path(args.output)
-    write_sources_manifest(manifest_path, item)
-    print(f"  manifest: {manifest_path}", file=sys.stderr)
+    if review is not None:
+        print(f"  review copy: {review}", file=sys.stderr)
 
-    if candidate.license_tier == "attribution-required":
+    if result.candidate.license_tier == "attribution-required":
         print(
             "\n[!] This image requires on-slide attribution. "
             "Executor should add a small credit element to the slide using "

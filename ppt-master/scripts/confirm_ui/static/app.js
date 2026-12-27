@@ -1,83 +1,142 @@
-/* PPT Master - Strategist confirmation stage UI
- * Finite/enumerable fields (canvas, mode, visual style, icons, image usage,
- * AI source, formula policy, generation mode) list ALL options from
- * /static/catalogs.json with the AI's recommendation marked. Open/generative
- * fields (color, typography, generated-image style) show >=3 AI candidates. Open fields also expose
- * Custom controls. On confirm the page saves result.json and closes.
+/* PPT Master - Guided Mode confirmation
+ * Keep the confirmed Stage 1 contract across transitions. Only explicit edits
+ * and profile locks travel with the Stage 2 visual constraints.
  */
 (function () {
     "use strict";
 
-    // ---- i18n ------------------------------------------------------------
     var MESSAGES = {
         en: {
-            page_title: "PPT Master - Confirm Design",
-            topbar_hint: "Pick or type your choices, then click Confirm — the page closes and you return to the chat.",
-            stage_anchors: "Stage 1 · Direction",
-            stage_design: "Stage 2 · Design system",
-            stage_images: "Stage 3 · Images & execution",
+            page_title: "PPT Master · Preferences",
+            canvas: "Canvas size",
+            custom_canvas: "Custom size",
+            primary_language: "Content language",
+            reference_doc: "Reference document (optional)",
+            reference_placeholder: "Local Markdown, design_spec.md or brand guidelines path. Leave blank for no restriction.",
+            reference_linked: "Reference",
+            sec_common: "Common constraints",
+            custom_requirements: "Requirements and exclusions",
+            requirements_placeholder: "Avoid dark backgrounds, keep the case study in section 3, follow the reference style…",
+            pages_required: "Enter a positive number or an ordered range such as 12-15.",
+            image_settings: "Image notes and AI settings",
+            browse: "Browse",
+            browse_presets: "Browse {count} presets",
+            preset_custom: "Custom",
+            preset_all: "All",
+            preset_zoom: "Enlarge preview",
+            preset_close: "Close preview",
+            suggested: "Suggested",
+            suggestion_heading: "Suggested for your content",
+            general_palettes: "General palettes",
+            suggested_pages: "Suggested · {count} slides",
+            font_specimen_title: "Ideas in focus",
+            font_specimen_body: "Read the details at a glance.",
+            rendering_optional: "Applies only to AI-generated images.",
+            rendering_inactive: "Enable AI images in Image sources to apply this style.",
+            rendering_disabled: "No images selected. Change Image sources to choose a style.",
+            color_required: "Pick a palette, fill all six HEX values or describe your colors.",
+            font_required: "Select a font or change a size. Each font name and a positive size are required.",
+            icons_required: "Choose an icon library or No icons.",
+            sec_production: "Delivery and workflow",
+            advanced_flow: "Advanced workflow",
+            topbar_hint: "Set only what matters. Leave the rest to AI.",
+            stage_anchors: "Presentation brief",
+            stage_final_plan: "Design and delivery",
             loading: "Loading…",
-            load_error: "Could not load recommendations.json. The AI must write it before launch.",
+            load_error: "Could not load the current recommendation stage. The AI must write it before launch.",
             btn_confirm: "Confirm",
-            btn_next: "Next →",
-            deriving: "Generating the downstream options from your choices…",
-            already_confirmed: "Already confirmed once. Re-submitting overwrites the previous choices.",
+            btn_confirm_contract: "Continue →",
+            btn_confirm_final_plan: "Confirm settings →",
+            deriving: "Checking templates and loading your settings…",
+            template_selection_required: "Choose free design or use templates. When using templates, select at least one workspace.",
+            template_selection_conflict: "Choose at most one workspace per kind.",
+            connection_lost: "Connection to the confirm server was interrupted; retrying. If this keeps failing, return to the chat for confirmation.",
             confirmed_title: "✓ Confirmed",
             confirmed_hint: "Your choices are saved. You can close this page and return to the chat.",
             lang_toggle_title: "Switch language",
-            sec_canvas: "Canvas format",
-            sec_pages: "Page count",
+            sec_template_choice: "Design basis",
+            template_free_title: "Free design",
+            template_free_desc: "Use the content and your instructions.",
+            template_use_title: "Use templates",
+            template_use_desc: "Choose reusable template workspaces.",
+            template_library_hint: "Choose at most one workspace per kind. All four kinds can combine; Layout takes structural precedence over Deck.",
+            template_explicit_hint: "Choose exact workspaces supplied for this run with non-overlapping kinds; every kind in each selected root is applied. Source paths are shown for verification.",
+            template_kind_brand: "Brand",
+            template_kind_style: "Style",
+            template_kind_layout: "Layout",
+            template_kind_deck: "Deck",
+            template_source_explicit: "Specified path",
+            template_select_none: "None",
+            template_none_explicit: "No specified templates for this run",
+            sec_canvas: "Canvas and language",
+            sec_pages: "Slide count",
             sec_audience: "Target audience",
-            sec_style: "Style objective",
-            sec_color: "Color scheme",
-            sec_icons: "Icon usage",
+            sec_communication: "What this presentation must accomplish",
+            sec_narrative: "Narrative mode",
+            sec_visual: "Visual settings",
+            sec_color: "Color palette",
+            sec_icons: "Icons",
             sec_type: "Typography",
-            sec_images: "Image usage",
-            sec_mode: "Generation mode",
-            sec_refine: "Refine spec first",
-            sub_mode: "Narrative mode",
+            sec_images: "Image sources",
+            sec_proactive_execution: "Deliverables",
+            sec_refine: "Review Design Spec",
+            sec_outline_mode: "Outline Mode",
+            design_spec_depth_locked: "Design Spec review requires a complete slide-by-slide outline.",
+            profile_locked: "This setting is locked by the current profile.",
+            sec_design_directions: "Provided designs",
+            direction_restore: "Restore authored direction",
+            sec_template_application: "Template application",
+            placeholder_template_application: "Name exact SVG files for page-specific rules; describe what to use, skip, repeat, or reorder, what stays fixed, and what may be replaced or reorganized.",
             sub_visual: "Visual style",
             sub_divergence: "Material divergence (how freely to reshape vs. stay close to the source)",
             placeholder_divergence: "In your words — e.g. \"stick closely to the document\" / \"freely restructure and expand within the source\". Leave blank for a balanced default.",
-            custom: "Custom",
-            custom_placeholder: "Type your own…",
-            recommended: "Recommended",
+            communication_intent: "What should this presentation accomplish?",
+            placeholder_communication_intent: "e.g. Report progress and surface risk first, then secure a decision on the next investment.",
+            audience_outcome: "Desired audience outcome / success condition",
+            placeholder_audience_outcome: "What should the audience know, understand, believe, decide, or do afterward?",
+            core_message: "Core message / decision ask / action",
+            placeholder_core_message: "Which claims, requests, or actions must land even if little else is remembered?",
+            delivery_context: "Delivery context (name the primary)",
+            placeholder_delivery_context: "e.g. Primary: presenter-led 20-minute leadership review. Secondary: reader-led approval copy shared afterward.",
+            artifact_afterlife: "Artifact afterlife",
+            placeholder_artifact_afterlife: "e.g. approval, review, audit, archive, hand-off, or reuse; leave blank when no later use is expected.",
+            stage1_current_value_hint: "Keep, change or clear any optional field.",
+            content_divergence_locked_hint: "This profile preserves the source wording and page structure, so this field is fixed.",
+            custom_behavior_required: "Describe each custom choice or set the field to Unrestricted.",
+            mode_behavior_placeholder: "e.g. Start with the decision, then show the evidence",
+            visual_style_behavior_placeholder: "e.g. Wide margins, fine lines and quiet backgrounds",
             placeholder_audience: "Who is this deck for?",
             placeholder_pages: "e.g. 12-15",
-            hex_override: "Custom HEX override:",
-            formula_policy: "Formula rendering policy",
-            image_ai_path: "AI image source",
-            image_strategy: "Generated image style",
-            image_strategy_empty: "No generated-image style candidates were provided.",
-            image_strategy_rendering: "Rendering",
-            image_strategy_palette: "Palette",
-            image_strategy_visual: "Visual",
-            image_strategy_color: "Color",
-            image_strategy_mood: "Mood",
-            image_strategy_manual: "Custom",
-            image_strategy_manual_desc: "Choose a rendering and palette manually, or use custom prose.",
-            image_strategy_reference_hint: "Reference images show rendering / color-behavior only. Final AI images use the color scheme selected above.",
-            image_strategy_color_follow: "Uses the color scheme selected above; the palette only controls color behavior.",
-            image_strategy_no_reference: "No reference image for this custom choice.",
-            image_usage_notes: "Additional image requirements",
+            hex_override: "Edit HEX values",
+            image_ai_path: "AI image path",
+            image_strategy: "Image style",
+            image_strategy_custom_placeholder: "e.g. Natural light and documentary photography",
+            image_usage_notes: "Image notes (optional)",
             image_usage_notes_placeholder: "e.g. realistic handwashing scenes; avoid cartoon germs; keep product photos untouched.",
             image_usage_required: "Select at least one image usage option.",
-            image_usage_none_exclusive: "No images cannot be combined with other image options.",
+            image_usage_none_exclusive: "Choose unrestricted or no images on its own.",
+            proactive_speaker_notes: "Speaker notes",
+            proactive_speaker_notes_desc: "On by default. The agent generates speaker notes without a separate request.",
+            proactive_custom_animations: "Custom animations",
+            proactive_custom_animations_desc: "On by default. The agent creates custom animations without a separate request; turn this off to stop proactive creation (existing sidecars and Strategist motion suggestions remain unaffected).",
+            proactive_narration_audio: "Narration audio",
+            proactive_narration_audio_desc: "Off by default. This raw choice does not rewrite the speaker-notes toggle; the Strategist resolves narration's effective notes dependency in the Design Spec.",
             font_heading: "Heading",
             font_body: "Body",
+            primary_language_font: "Primary-language font",
+            english_font: "English font",
+            font_picker_hint: "Choose a font or enter an installed font name.",
+            other_installed_font: "Other installed font…",
+            other_font_placeholder: "Exact installed font name",
             font_body_size: "Body baseline size",
             font_body_size_hint: "All type sizes derive from this body baseline.",
-            body_size_hint_canvas: "This canvas suggests ~{lo}–{hi}px (scales with canvas height).",
-            body_size_hint_purpose: "This delivery purpose recommends {def}px — one fixed size, not a range.",
-            body_size_hint_oor: "(Current value is outside the usual range for this canvas — check the unit is right and that it fits.)",
-            delivery_purpose: "Delivery purpose",
-            delivery_purpose_hint: "Read-close decks can run smaller; projected decks need larger type.",
-            size_override: "Per-role size override:",
+            body_size_range: "Suggested {range} px",
+            body_size_outside: "Outside the suggested {range} px",
+            role_size_pt_hint: "≈ {pt} pt",
+            delivery_purpose: "Reading mode",
             size_role_title: "title",
             size_role_subtitle: "subtitle",
             size_role_annotation: "annotation",
-            custom_typography: "Custom typography",
-            custom_typography_placeholder: "Type your font plan, e.g. Heading: Georgia + KaiTi; Body: Microsoft YaHei + Arial…",
             custom_color: "Custom color",
             custom_color_placeholder: "Describe your colors in words, e.g. deep navy primary, warm orange accent, white background — or paste HEX values…",
             role_background: "bg",
@@ -86,254 +145,461 @@
             role_accent: "accent",
             role_secondary_accent: "2nd accent",
             role_body_text: "body text",
-            cjk: "CJK",
-            latin: "Latin",
-            sample_heading_cjk: "主题方案标题",
-            sample_heading_latin: "Presentation Title",
-            sample_body_cjk: "关键信息摘要",
-            sample_body_latin: "Key message summary",
-            style_preview_label: "Overall impression (color + typography + icons)",
-            style_preview_body: "· rough feel only, not the actual slide layout",
-            no_icons: "No icons",
-            preview_big_title: "Big Title",
-            preview_section_title: "Section Title",
-            preview_latin_title: "Section Title",
-            preview_body_intro: "Body copy shows the baseline text rhythm and contrast.",
-            preview_latin_body: "Body text sample for checking Latin typography.",
-            preview_point_1_title: "Body content",
-            preview_point_1_text: "Use this area to judge paragraph density and line spacing.",
-            preview_point_2_title: "Key point",
-            preview_point_2_text: "Icons are placed next to real text instead of floating alone.",
-            preview_point_3_title: "Conclusion",
-            preview_point_3_text: "The combination should stay readable at presentation scale.",
-            mode_continuous_desc: "Generate the whole deck in one pass.",
-            mode_split_desc: "Stop after the spec; resume SVG generation in a fresh window.",
-            refine_off_desc: "Spec is written in one go; the pipeline auto-proceeds.",
-            refine_on_desc: "Stop after the spec for review/revision before any generation.",
+            refine_off_desc: "Write the Design Spec and execution lock in sequence, then auto-proceed.",
+            refine_on_desc: "Stop after the Design Spec. A review page opens: edit any page directly or leave comments; approval in chat then creates the execution lock and continues generation.",
             off_default: "Off",
             on: "On",
-            option_prefix: "Option",
             error_retry: "Error - retry"
         },
         ja: {
-            page_title: "PPT Master - デザイン確認",
-            topbar_hint: "各項目を選択または入力して「確定」を押してください。ページが閉じたらチャットに戻ります。",
-            stage_anchors: "ステージ 1 · 方向性",
-            stage_design: "ステージ 2 · デザインシステム",
-            stage_images: "ステージ 3 · 画像と実行方法",
+            page_title: "PPT Master · 設定の確認",
+            canvas: "画面サイズ",
+            custom_canvas: "サイズを指定",
+            primary_language: "資料の言語",
+            reference_doc: "参考資料（任意）",
+            reference_placeholder: "ローカルの Markdown、design_spec.md、ブランドガイドラインのパス。空欄は制限なし。",
+            reference_linked: "参考資料",
+            sec_common: "基本の指定",
+            custom_requirements: "要望・禁止事項",
+            requirements_placeholder: "暗い背景は使わず、第3節の事例は残し、参考資料のスタイルに合わせる…",
+            pages_required: "正の整数か、12-15 のような範囲を指定してください。",
+            image_settings: "画像の補足と AI 設定",
+            browse: "選択肢を見る",
+            browse_presets: "{count} 種のプリセットを見る",
+            preset_custom: "カスタム",
+            preset_all: "すべて",
+            preset_zoom: "プレビューを拡大",
+            preset_close: "プレビューを閉じる",
+            suggested: "おすすめ",
+            suggestion_heading: "今回の内容に合うおすすめ",
+            general_palettes: "基本の配色",
+            suggested_pages: "おすすめ · {count} ページ",
+            font_specimen_title: "伝えたいこと",
+            font_specimen_body: "要点と背景をわかりやすく。",
+            rendering_optional: "AI で生成する画像にのみ適用されます。",
+            rendering_inactive: "画像の入手元で AI 画像生成を有効にすると適用されます。",
+            rendering_disabled: "画像なしのため、スタイルを選ぶには画像の入手元を変更してください。",
+            color_required: "配色を選ぶか、6 色の HEX 値または配色の説明を入力してください。",
+            font_required: "フォントを選ぶか文字サイズを変更してください。各フォント名と正のサイズが必要です。",
+            icons_required: "アイコンの種類または「アイコンなし」を選択してください。",
+            sec_production: "成果物と作業手順",
+            advanced_flow: "詳細な作業設定",
+            topbar_hint: "必要な項目だけ指定してください。残りは AI に任せられます。",
+            stage_anchors: "プレゼンの基本情報",
+            stage_final_plan: "デザインと納品設定",
             loading: "読み込み中…",
-            load_error: "recommendations.json を読み込めませんでした。起動前にAIが書き込む必要があります。",
+            load_error: "現在のステージの提案を読み込めませんでした。起動前にAIが書き込んでおく必要があります。",
             btn_confirm: "確定",
-            btn_next: "次へ →",
-            deriving: "選択内容をもとに後続の選択肢を生成しています…",
-            already_confirmed: "すでに一度確定済みです。再送信すると前回の選択を上書きします。",
+            btn_confirm_contract: "次へ →",
+            btn_confirm_final_plan: "設定を確定 →",
+            deriving: "テンプレートを確認し、設定を読み込んでいます…",
+            template_selection_required: "自由デザインまたはテンプレート利用を選んでください。テンプレート利用時は、1つ以上のワークスペースを選択してください。",
+            template_selection_conflict: "種類ごとにワークスペースを1件まで選択してください。",
+            connection_lost: "確認サーバーへの接続が中断されました。再試行しています。失敗が続く場合は、チャットに戻って確定してください。",
             confirmed_title: "✓ 確定しました",
-            confirmed_hint: "選択内容を保存しました。このページを閉じてチャットに戻ってください。",
+            confirmed_hint: "選択内容を保存しました。このページを閉じてチャットに戻れます。",
             lang_toggle_title: "言語を切り替え",
-            sec_canvas: "キャンバス形式",
+            sec_template_choice: "デザインの基準",
+            template_free_title: "自由にデザイン",
+            template_free_desc: "内容と指定した条件に合わせます。",
+            template_use_title: "テンプレートを使用",
+            template_use_desc: "テンプレートのワークスペースを選択します。",
+            template_library_hint: "種類ごとにワークスペースを1件まで選択できます。4種類はすべて組み合わせ可能で、構造は Layout が Deck より優先されます。",
+            template_explicit_hint: "今回の実行で指定されたワークスペースを、種類が重複しない範囲で複数選択できます。選択したワークスペースに含まれるすべての種類が適用されます。確認用に参照元パスを表示します。",
+            template_kind_brand: "Brand",
+            template_kind_style: "Style",
+            template_kind_layout: "Layout",
+            template_kind_deck: "Deck",
+            template_source_explicit: "指定パス",
+            template_select_none: "なし",
+            template_none_explicit: "今回の実行で指定されたテンプレートはありません",
+            sec_canvas: "画面と言語",
             sec_pages: "ページ数",
-            sec_audience: "想定読者",
-            sec_style: "スタイルの狙い",
+            sec_audience: "対象者",
+            sec_communication: "このプレゼンで何を実現するか",
+            sec_narrative: "ストーリー構成",
+            sec_visual: "デザイン設定",
             sec_color: "配色",
             sec_icons: "アイコンの使用",
             sec_type: "タイポグラフィ",
-            sec_images: "画像の使用",
-            sec_mode: "生成モード",
-            sec_refine: "先に設計仕様を精査",
-            sub_mode: "ナラティブモード",
+            sec_images: "画像の入手元",
+            sec_proactive_execution: "成果物",
+            sec_refine: "設計仕様のレビュー",
+            sec_outline_mode: "構成案の作成モード",
+            design_spec_depth_locked: "設計仕様のレビューには、ページごとの詳細な構成案が必要です。",
+            profile_locked: "この設定は現在のプロファイルで固定されています。",
+            sec_design_directions: "指定されたデザイン案",
+            direction_restore: "元の案に戻す",
+            sec_template_application: "テンプレートの適用方法",
+            placeholder_template_application: "ページ固有の規則は正確なSVGファイル名で示し、使用・省略・反復・並べ替え、固定する要素、差し替え・再構成できる内容を記述してください。",
             sub_visual: "ビジュアルスタイル",
-            sub_divergence: "素材からの発散度（どこまで自由に再構成するか、原文に忠実か）",
-            placeholder_divergence: "自分の言葉でどうぞ — 例：「文書に忠実に」「元素材の範囲内で自由に再構成・展開」。空欄ならバランス型になります。",
-            custom: "カスタム",
-            custom_placeholder: "自由に入力…",
-            recommended: "おすすめ",
-            placeholder_audience: "この資料は誰に向けたもの？",
+            sub_divergence: "元資料からの自由度（どこまで自由に再構成するか、原文に忠実か）",
+            placeholder_divergence: "自分の言葉で入力してください（例：「文書に忠実に」「元資料の範囲内で自由に再構成・展開」）。空欄の場合はバランス型になります。",
+            communication_intent: "このプレゼンで何を実現したいですか？",
+            placeholder_communication_intent: "例：まず進捗とリスクを報告し、そのうえで次の投資判断を得る。",
+            audience_outcome: "対象者に期待する変化・成功条件",
+            placeholder_audience_outcome: "終了後、対象者は何を知り、理解し、信じ、決め、行動できる状態になるべきですか？",
+            core_message: "コアメッセージ／意思決定の依頼／行動",
+            placeholder_core_message: "ほかの内容が忘れられても、必ず残すべき主張・依頼・行動は何ですか？",
+            delivery_context: "利用状況（主な使い方を明記）",
+            placeholder_delivery_context: "例：主な用途は発表者主導の20分の経営レビュー。副次的な用途は、会議後に共有する読者主導の承認資料。",
+            artifact_afterlife: "資料の利用後の扱い",
+            placeholder_artifact_afterlife: "例：承認、レビュー、監査、保管、引き継ぎ、再利用。後で使う予定がなければ空欄で構いません。",
+            stage1_current_value_hint: "任意の項目は変更したり空欄にしたりできます。",
+            content_divergence_locked_hint: "このプロファイルは原文とページ構成を保持するため、この項目は固定されています。",
+            custom_behavior_required: "カスタムを選んだ項目に説明を入力するか、制限なしに戻してください。",
+            mode_behavior_placeholder: "例：結論の後に根拠を示す",
+            visual_style_behavior_placeholder: "例：広い余白、細い線、落ち着いた背景",
+            placeholder_audience: "この資料は誰に向けたものですか？",
             placeholder_pages: "例：12-15",
-            hex_override: "カスタムHEXで上書き：",
-            formula_policy: "数式レンダリング方針",
-            image_ai_path: "AI画像の生成元",
-            image_strategy: "生成画像のスタイル",
-            image_strategy_empty: "生成画像スタイルの候補がまだありません。",
-            image_strategy_rendering: "レンダリング",
-            image_strategy_palette: "パレット",
-            image_strategy_visual: "ビジュアル",
-            image_strategy_color: "カラー",
-            image_strategy_mood: "ムード",
-            image_strategy_manual: "カスタム",
-            image_strategy_manual_desc: "レンダリングとパレットを手動で選ぶか、カスタム記述を使います。",
-            image_strategy_reference_hint: "参照画像はレンダリング／色の使い方だけを示します。最終AI画像の色は上で選んだ配色に従います。",
-            image_strategy_color_follow: "上で選んだ配色を使用します。パレットは色の使い方だけを制御します。",
-            image_strategy_no_reference: "このカスタム選択には参照画像がありません。",
-            image_usage_notes: "画像に関する補足要件",
+            hex_override: "HEX 値を調整",
+            image_ai_path: "AI画像の生成経路",
+            image_strategy: "画像のスタイル",
+            image_strategy_custom_placeholder: "例：自然光のドキュメンタリー写真",
+            image_usage_notes: "画像の補足（任意）",
             image_usage_notes_placeholder: "例：リアルな手洗いシーンを優先、漫画調の菌のイラストは避ける、製品写真はそのまま使う。",
             image_usage_required: "画像の使用方法を少なくとも1つ選択してください。",
-            image_usage_none_exclusive: "「画像なし」は他の画像オプションと同時に選択できません。",
+            image_usage_none_exclusive: "制限なし、または画像なしは単独で選択してください。",
+            proactive_speaker_notes: "発表者ノート",
+            proactive_speaker_notes_desc: "初期設定はオンです。別途依頼しなくても、エージェントが発表者ノートを生成します。",
+            proactive_custom_animations: "カスタムアニメーション",
+            proactive_custom_animations_desc: "初期設定はオンです。別途依頼しなくてもエージェントがカスタムアニメーションを作成します。オフにすると自動作成を抑止します（既存の sidecar と Strategist の提案は維持されます）。",
+            proactive_narration_audio: "ナレーション音声",
+            proactive_narration_audio_desc: "初期設定はオフです。ここでの選択は発表者ノートの設定を書き換えません。ナレーションに実際に必要なノートの扱いは、Strategist が設計仕様の中で決定します。",
             font_heading: "見出し",
             font_body: "本文",
+            primary_language_font: "主要言語のフォント",
+            english_font: "英語フォント",
+            font_picker_hint: "フォントを選ぶか、インストール済みの名前を入力します。",
+            other_installed_font: "その他のインストール済みフォント…",
+            other_font_placeholder: "インストール済みフォントの正確な名前",
             font_body_size: "本文の基準サイズ",
-            font_body_size_hint: "すべての文字サイズはこの本文基準から導出されます。",
-            body_size_hint_canvas: "このキャンバスの目安は約{lo}–{hi}px（キャンバスの高さに応じて変化）。",
-            body_size_hint_purpose: "この利用シーンの推奨は{def}px — 範囲ではなく固定値です。",
-            body_size_hint_oor: "（現在の値はこのキャンバスの通常範囲外です — 単位とサイズ感を確認してください。）",
-            delivery_purpose: "利用シーン",
-            delivery_purpose_hint: "手元で読む資料は小さめでOK、投影する資料は大きめの文字が必要です。",
-            size_override: "役割ごとのサイズ上書き：",
+            font_body_size_hint: "すべての文字サイズは、この本文の基準サイズをもとに決まります。",
+            body_size_range: "推奨 {range} px",
+            body_size_outside: "推奨範囲（{range} px）外です",
+            role_size_pt_hint: "約{pt}pt",
+            delivery_purpose: "閲覧モード",
             size_role_title: "タイトル",
             size_role_subtitle: "サブタイトル",
             size_role_annotation: "注釈",
-            custom_typography: "カスタムタイポグラフィ",
-            custom_typography_placeholder: "フォント案を入力 — 例：見出し：Georgia + 游明朝 / 本文：游ゴシック + Arial…",
             custom_color: "カスタム配色",
-            custom_color_placeholder: "配色を言葉で説明 — 例：濃紺をメインに暖色オレンジのアクセント、背景は白 — またはHEX値を貼り付け…",
+            custom_color_placeholder: "配色を言葉で入力（例：濃紺をメインに、暖色オレンジをアクセントに、背景は白）、またはHEX値を貼り付け…",
             role_background: "背景",
             role_secondary_bg: "第2背景",
             role_primary: "メイン",
             role_accent: "アクセント",
             role_secondary_accent: "第2アクセント",
-            role_body_text: "本文文字",
-            cjk: "和文",
-            latin: "欧文",
-            sample_heading_cjk: "プレゼンテーションの表題",
-            sample_heading_latin: "Presentation Title",
-            sample_body_cjk: "キーメッセージの要約",
-            sample_body_latin: "Key message summary",
-            style_preview_label: "全体の印象（配色 + タイポグラフィ + アイコン）",
-            style_preview_body: "· 雰囲気の確認用で、実際のレイアウトではありません",
-            no_icons: "アイコンなし",
-            preview_big_title: "大見出し",
-            preview_section_title: "章タイトル",
-            preview_latin_title: "Section Title",
-            preview_body_intro: "本文の基準サイズとコントラストを確認するための文です。",
-            preview_latin_body: "Body text sample for checking Latin typography.",
-            preview_point_1_title: "本文内容",
-            preview_point_1_text: "段落密度と行間の見え方をここで確認します。",
-            preview_point_2_title: "要点説明",
-            preview_point_2_text: "アイコンは単独ではなく、実際の文章の横に配置します。",
-            preview_point_3_title: "結論・提案",
-            preview_point_3_text: "投影時にも読みやすい組み合わせかを判断します。",
-            mode_continuous_desc: "デッキ全体を一気に生成します。",
-            mode_split_desc: "設計仕様の作成後に停止し、別ウィンドウでSVG生成を再開します。",
-            refine_off_desc: "設計仕様を一度で書き上げ、パイプラインは自動で進みます。",
-            refine_on_desc: "設計仕様の作成後に停止し、生成前にレビュー・修正できます。",
+            role_body_text: "本文テキスト",
+            refine_off_desc: "設計仕様と実行ロックを順番に作成し、そのまま自動で進みます。",
+            refine_on_desc: "設計仕様の作成後に停止します。レビューページが開き、各ページを直接編集するかコメントを残せます。チャットで承認すると実行ロックを作成して生成を続けます。",
             off_default: "オフ",
             on: "オン",
-            option_prefix: "案",
-            error_retry: "エラー - 再試行"
+            error_retry: "エラーが発生しました。再試行してください"
         },
         zh: {
-            page_title: "确认设计方案",
-            topbar_hint: "选择或自定义各项后点「确认」；页面会关闭，请回到聊天窗口。",
-            stage_anchors: "第一阶段 · 方向确认",
-            stage_design: "第二阶段 · 设计系统",
-            stage_images: "第三阶段 · 图片与执行方式",
+            page_title: "PPT Master · 制作偏好",
+            canvas: "画布尺寸",
+            custom_canvas: "自定义尺寸",
+            primary_language: "内容主语言",
+            reference_doc: "指定参考文档（可选）",
+            reference_placeholder: "填写本地 Markdown、design_spec.md 或品牌规范文档路径，留空即不设限",
+            reference_linked: "已关联参考文档",
+            sec_common: "常用设限",
+            custom_requirements: "自定义要求与禁止项",
+            requirements_placeholder: "例如：不要深色背景、第 3 节案例必须保留、按参考文档风格来…",
+            pages_required: "请填写正整数或从小到大的区间，如 12-15。",
+            image_settings: "图片补充要求与 AI 设置",
+            browse: "查看选项",
+            browse_presets: "浏览 {count} 种预设",
+            preset_custom: "自定义",
+            preset_all: "全部",
+            preset_zoom: "放大预览",
+            preset_close: "关闭预览",
+            suggested: "推荐",
+            suggestion_heading: "契合本次内容的推荐",
+            general_palettes: "通用基础色板",
+            suggested_pages: "建议 {count} 页",
+            font_specimen_title: "聚焦关键观点",
+            font_specimen_body: "在细节中读懂变化的脉络。",
+            rendering_optional: "仅在使用 AI 生图时生效。",
+            rendering_inactive: "在图片来源中启用 AI 生图后，此风格才会生效。",
+            rendering_disabled: "已选择无图。如需设置配图风格，请先更改图片来源。",
+            color_required: "请选择色板、填写完整的 6 色 HEX，或用文字描述配色。",
+            font_required: "请指定字体或修改字号，确保字体名完整且字号大于 0。",
+            icons_required: "请选择图标库或“不使用图标”。",
+            sec_production: "交付与流程选项",
+            advanced_flow: "高级流程",
+            topbar_hint: "只设定你关心的部分，其他交给 AI。",
+            stage_anchors: "沟通契约",
+            stage_final_plan: "设计与交付设限",
             loading: "加载中…",
-            load_error: "无法加载推荐文件，需在启动前写入。",
+            load_error: "无法加载当前阶段的推荐内容。需由 AI 在启动页面前先写入。",
             btn_confirm: "确认",
-            btn_next: "下一步 →",
-            deriving: "正在根据你的选择生成下游选项…",
-            already_confirmed: "已确认过一次，重新提交会覆盖之前的选择。",
+            btn_confirm_contract: "确认并继续 →",
+            btn_confirm_final_plan: "确认设限并继续 →",
+            deriving: "正在核验模板并加载设限选项…",
+            template_selection_required: "请选择自由设计或使用模板；选择使用模板时，至少选择一个工作区。",
+            template_selection_conflict: "每种类型最多选择一个工作区。",
+            connection_lost: "与确认服务的连接已中断，正在重试；若持续失败，请回到对话窗口，在对话中确认。",
             confirmed_title: "✓ 已确认",
-            confirmed_hint: "选择已保存，可关闭此页并回到聊天窗口。",
+            confirmed_hint: "选择已保存，可关闭此页并回到对话窗口。",
             lang_toggle_title: "切换语言",
-            sec_canvas: "画布格式",
-            sec_pages: "页数",
+            sec_template_choice: "设计依据",
+            template_free_title: "自由设计",
+            template_free_desc: "根据内容和你的要求设计。",
+            template_use_title: "使用模板",
+            template_use_desc: "选择已有的模板工作区。",
+            template_library_hint: "每种类型最多选择一个工作区；四种类型可任意组合，结构上 Layout 优先于 Deck。",
+            template_explicit_hint: "可多选本次运行指定的工作区，但各工作区的模板类型不得重叠；所选工作区中的全部类型都会被应用，来源路径仅供核对。",
+            template_kind_brand: "Brand",
+            template_kind_style: "Style",
+            template_kind_layout: "Layout",
+            template_kind_deck: "Deck",
+            template_source_explicit: "指定路径",
+            template_select_none: "无",
+            template_none_explicit: "本次运行没有指定模板",
+            sec_canvas: "画布与语言",
+            sec_pages: "页数范围",
             sec_audience: "目标受众",
-            sec_style: "风格目标",
-            sec_color: "色彩方案",
-            sec_icons: "图标使用",
+            sec_communication: "这份演示要完成什么",
+            sec_narrative: "叙事模式",
+            sec_visual: "视觉设置",
+            sec_color: "配色方案",
+            sec_icons: "图标",
             sec_type: "字体方案",
-            sec_images: "图片使用",
-            sec_mode: "生成模式",
-            sec_refine: "先精修设计规范",
-            sub_mode: "叙事模式",
+            sec_images: "图片来源",
+            sec_proactive_execution: "产物开关",
+            sec_refine: "规范评审",
+            sec_outline_mode: "大纲模式",
+            design_spec_depth_locked: "设计规范评审需要先拟定完整的逐页大纲。",
+            profile_locked: "当前模式已锁定此项。",
+            sec_design_directions: "已有设计方案",
+            direction_restore: "恢复原方案",
+            sec_template_application: "模板应用方式",
+            placeholder_template_application: "页面级规则请写明精确 SVG 文件名；说明使用、跳过、重复或重排哪些原型，哪些内容固定，哪些可以替换或重组。",
             sub_visual: "视觉风格",
             sub_divergence: "材料发散度（多大程度重塑，还是贴近源材料）",
-            placeholder_divergence: "用你自己的话写，例如「严格贴着文档来」/「在源材料范围内自由重组并展开」。留空则按平衡处理。",
-            custom: "自定义",
-            custom_placeholder: "输入自定义内容…",
-            recommended: "推荐",
+            placeholder_divergence: "用你自己的话写，例如“严格贴着文档来”/“在源材料范围内自由重组并展开”。留空则按平衡处理。",
+            communication_intent: "这份演示文稿需要完成什么？",
+            placeholder_communication_intent: "例如：先汇报进展并暴露风险，再推动管理层决定下一阶段投入。",
+            audience_outcome: "期望的受众变化 / 成功条件",
+            placeholder_audience_outcome: "结束后，受众应该知道、理解、相信、决定或采取什么行动？",
+            core_message: "核心信息 / 决策请求 / 行动",
+            placeholder_core_message: "即使其他内容都没被记住，哪些主张、请求或行动也必须传达到位？",
+            delivery_context: "使用场景（明确主要模式）",
+            placeholder_delivery_context: "例如：主要为演讲者主导的 20 分钟管理层现场评审；次要为会后独立阅读的审批材料。",
+            artifact_afterlife: "演示后的成果用途",
+            placeholder_artifact_afterlife: "例如：审批、评审、审计、留档、交接或复用；没有后续用途时可留空。",
+            stage1_current_value_hint: "以下内容均可修改或清空，留空即不设限。",
+            content_divergence_locked_hint: "当前模式会保留原文措辞和页面结构，因此该字段已锁定。",
+            custom_behavior_required: "请为每个自定义选项填写说明，或改回不设限。",
+            mode_behavior_placeholder: "例如：先给结论，再用案例和数据论证",
+            visual_style_behavior_placeholder: "例如：留白充足，少用装饰线条",
             placeholder_audience: "这份演示文稿面向谁？",
-            placeholder_pages: "如：12-15",
-            hex_override: "自定义色值覆盖：",
-            formula_policy: "公式渲染策略",
-            image_ai_path: "生成配图来源",
-            image_strategy: "生成图风格",
-            image_strategy_empty: "还没有提供生成图风格候选。",
-            image_strategy_rendering: "渲染风格",
-            image_strategy_palette: "图像调色",
-            image_strategy_visual: "视觉",
-            image_strategy_color: "色彩",
-            image_strategy_mood: "情绪",
-            image_strategy_manual: "自定义",
-            image_strategy_manual_desc: "手动选择渲染风格和图像调色，也可以使用自定义描述。",
-            image_strategy_reference_hint: "参考图只展示渲染风格 / 用色行为；最终 AI 图片颜色跟随上方色彩方案。",
-            image_strategy_color_follow: "使用上方已选色彩方案；图像调色只控制用色比例和行为。",
-            image_strategy_no_reference: "自定义选择没有参考图。",
-            image_usage_notes: "图片补充要求",
+            placeholder_pages: "例如：12-15",
+            hex_override: "微调 HEX 色值",
+            image_ai_path: "AI 生成图路径",
+            image_strategy: "配图风格",
+            image_strategy_custom_placeholder: "例如：自然光下的纪实摄影",
+            image_usage_notes: "图片补充要求（可选）",
             image_usage_notes_placeholder: "例如：优先真实洗手场景；不要卡通病菌；产品照片保持原样。",
             image_usage_required: "请至少选择一种图片使用方式。",
-            image_usage_none_exclusive: "「不使用图片」不能和其它图片选项同时选择。",
+            image_usage_none_exclusive: "“不设限”和“无图”都只能单独选择。",
+            proactive_speaker_notes: "演讲稿",
+            proactive_speaker_notes_desc: "默认开启。无需另行要求，Agent 也会生成演讲者备注。",
+            proactive_custom_animations: "自定义动画",
+            proactive_custom_animations_desc: "默认开启。无需另行要求，Agent 也会制作克制的自定义动画与 Morph；关闭后不主动新建自定义动画（已有 sidecar 与策略师动画建议仍会保留）。",
+            proactive_narration_audio: "旁白音频",
+            proactive_narration_audio_desc: "默认关闭。这里保留原始选择，不改写演讲者备注开关；策略师会在设计规范中解析旁白所需的最终备注状态。",
             font_heading: "标题",
             font_body: "正文",
+            primary_language_font: "主要语言字体",
+            english_font: "英文字体",
+            font_picker_hint: "可从列表中选择，或输入本机已安装的字体名。",
+            other_installed_font: "其他已安装字体…",
+            other_font_placeholder: "输入精确的已安装字体名称",
             font_body_size: "正文基准字号",
             font_body_size_hint: "所有字号按这个正文基准推导。",
-            body_size_hint_canvas: "当前画布建议 ~{lo}–{hi}px（随画布高度缩放）。",
-            body_size_hint_purpose: "该交付目的推荐 {def}px（单一固定值，非区间）。",
-            body_size_hint_oor: "（当前数值超出该画布的常用范围——请确认单位无误、是否合适。）",
-            delivery_purpose: "交付目的",
-            delivery_purpose_hint: "近读型可以小一点；投影型需要更大的字。",
-            size_override: "逐角色字号覆盖：",
+            body_size_range: "建议 {range} px",
+            body_size_outside: "当前字号超出建议范围 {range} px",
+            role_size_pt_hint: "约 {pt} pt",
+            delivery_purpose: "阅读模式",
             size_role_title: "标题",
             size_role_subtitle: "副标题",
             size_role_annotation: "注释",
-            custom_typography: "自定义字体方案",
-            custom_typography_placeholder: "输入字体方案，如：标题用楷体；正文用微软雅黑…",
             custom_color: "自定义配色",
-            custom_color_placeholder: "用文字描述配色，如：深蓝主色、暖橙强调、白色背景——或直接粘贴 HEX 值…",
+            custom_color_placeholder: "用文字描述配色，例如：深蓝主色、暖橙强调、白色背景——或直接粘贴 HEX 值…",
             role_background: "背景",
             role_secondary_bg: "次级背景",
             role_primary: "主色",
-            role_accent: "强调",
-            role_secondary_accent: "次强调",
+            role_accent: "强调色",
+            role_secondary_accent: "次强调色",
             role_body_text: "正文文字",
-            cjk: "中文",
-            latin: "西文",
-            sample_heading_cjk: "主题方案标题",
-            sample_heading_latin: "Presentation Title",
-            sample_body_cjk: "关键信息摘要",
-            sample_body_latin: "Key message summary",
-            style_preview_label: "整体形象（配色 + 字体 + 图标）",
-            style_preview_body: "· 仅大致形象，非实际版式",
-            no_icons: "无图标",
-            preview_big_title: "大标题",
-            preview_section_title: "章节标题",
-            preview_latin_title: "Section Title",
-            preview_body_intro: "正文内容用于判断基础字号、行距和颜色对比。",
-            preview_latin_body: "Body text sample for checking Latin typography.",
-            preview_point_1_title: "正文内容",
-            preview_point_1_text: "这里展示普通段落的密度和阅读节奏。",
-            preview_point_2_title: "要点说明",
-            preview_point_2_text: "图标和文字放在一起，判断真实使用效果。",
-            preview_point_3_title: "结论建议",
-            preview_point_3_text: "组合效果需要在演示场景下保持清晰可读。",
-            mode_continuous_desc: "一次性连续生成整份演示文稿。",
-            mode_split_desc: "写完设计规范后停止，另开窗口继续生成页面。",
-            refine_off_desc: "设计规范一次写完，流程自动继续。",
-            refine_on_desc: "写完设计规范后停下供你审阅或修改，再开始生成。",
+            refine_off_desc: "依次生成设计规范和执行锁，然后自动继续。",
+            refine_on_desc: "生成设计规范后暂停，并打开评审页面：可逐页直接修改或留下修改意见；在对话中明确确认后再生成执行锁并继续制作。",
             off_default: "关",
             on: "开",
-            option_prefix: "方案",
             error_retry: "出错，请重试"
+        },
+        "zh-TW": {
+            page_title: "PPT Master · 製作偏好",
+            canvas: "畫布尺寸",
+            custom_canvas: "自訂尺寸",
+            primary_language: "內容主要語言",
+            reference_doc: "指定參考文件（選填）",
+            reference_placeholder: "輸入本機 Markdown、design_spec.md 或品牌規範文件路徑，留空即不設限",
+            reference_linked: "已關聯參考文件",
+            sec_common: "常用設限",
+            custom_requirements: "自訂要求與禁止項",
+            requirements_placeholder: "例如：不要深色背景、保留第 3 節案例、依照參考文件的風格…",
+            pages_required: "請填寫正整數或由小到大的範圍，例如 12-15。",
+            image_settings: "圖片補充要求與 AI 設定",
+            browse: "查看選項",
+            browse_presets: "瀏覽 {count} 種預設",
+            preset_custom: "自訂",
+            preset_all: "全部",
+            preset_zoom: "放大預覽",
+            preset_close: "關閉預覽",
+            suggested: "推薦",
+            suggestion_heading: "符合本次內容的推薦",
+            general_palettes: "通用基本色盤",
+            suggested_pages: "建議 {count} 頁",
+            font_specimen_title: "聚焦關鍵觀點",
+            font_specimen_body: "在細節中讀懂變化的脈絡。",
+            rendering_optional: "僅在使用 AI 生成圖片時生效。",
+            rendering_inactive: "在圖片來源中啟用 AI 生成圖片後，此風格才會生效。",
+            rendering_disabled: "已選擇無圖。如需設定配圖風格，請先變更圖片來源。",
+            color_required: "請選擇色盤、填寫完整的 6 色 HEX，或用文字描述配色。",
+            font_required: "請指定字型或修改字級，確保字型名稱完整且字級大於 0。",
+            icons_required: "請選擇圖示庫或「不用圖示」。",
+            sec_production: "交付與流程選項",
+            advanced_flow: "進階流程",
+            topbar_hint: "只設定你在意的部分，其他交給 AI。",
+            stage_anchors: "溝通契約",
+            stage_final_plan: "設計與交付設限",
+            loading: "載入中…",
+            load_error: "無法載入目前的推薦階段。AI 必須在啟動前先寫入。",
+            btn_confirm: "確認",
+            btn_confirm_contract: "確認並繼續 →",
+            btn_confirm_final_plan: "確認設定並繼續 →",
+            deriving: "正在核驗範本並載入設定…",
+            template_selection_required: "請選擇自由設計或使用範本；選擇使用範本時，至少選擇一個工作區。",
+            template_selection_conflict: "每種類型最多選擇一個工作區。",
+            connection_lost: "與確認伺服器的連線已中斷，正在重試；若持續失敗，請回到對話視窗，改在對話中確認。",
+            confirmed_title: "✓ 已確認",
+            confirmed_hint: "選擇已儲存，可關閉此頁並回到對話視窗。",
+            lang_toggle_title: "切換語言",
+            sec_template_choice: "設計基礎",
+            template_free_title: "自由設計",
+            template_free_desc: "依內容與你的要求設計。",
+            template_use_title: "使用範本",
+            template_use_desc: "選擇現有的範本工作區。",
+            template_library_hint: "每種類型最多選擇一個工作區；四種類型均可組合，其中 Layout 的結構優先於 Deck。",
+            template_explicit_hint: "可選擇本次執行提供的多個指定工作區，各工作區的範本類型不得重疊；選取的工作區會套用其全部類型，來源路徑供你核對。",
+            template_kind_brand: "Brand",
+            template_kind_style: "Style",
+            template_kind_layout: "Layout",
+            template_kind_deck: "Deck",
+            template_source_explicit: "指定路徑",
+            template_select_none: "無",
+            template_none_explicit: "本次執行沒有指定範本",
+            sec_canvas: "畫布與語言",
+            sec_pages: "頁數範圍",
+            sec_audience: "目標受眾",
+            sec_communication: "這份簡報要完成什麼",
+            sec_narrative: "敘事模式",
+            sec_visual: "視覺設定",
+            sec_color: "色彩方案",
+            sec_icons: "圖示",
+            sec_type: "字型方案",
+            sec_images: "圖片來源",
+            sec_proactive_execution: "產物開關",
+            sec_refine: "規範審閱",
+            sec_outline_mode: "大綱模式",
+            design_spec_depth_locked: "設計規範審閱需要先擬定完整的逐頁大綱。",
+            profile_locked: "目前的設定檔已鎖定此項。",
+            sec_design_directions: "現有設計方案",
+            direction_restore: "還原原始方案",
+            sec_template_application: "範本套用方式",
+            placeholder_template_application: "頁面級規則請寫明精確 SVG 檔名；說明使用、略過、重複或重排哪些原型，哪些內容固定，哪些可以替換或重組。",
+            sub_visual: "視覺風格",
+            sub_divergence: "素材發散度（要多自由地重塑，還是貼近來源素材）",
+            placeholder_divergence: "用你自己的話寫，例如「嚴格貼著文件來」/「在來源素材範圍內自由重組並展開」。留空則採平衡處理。",
+            communication_intent: "這份簡報需要完成什麼？",
+            placeholder_communication_intent: "例如：先報告進度並揭露風險，再爭取管理階層決定下一階段投入。",
+            audience_outcome: "期望的受眾變化 / 成功條件",
+            placeholder_audience_outcome: "結束後，受眾應該知道、理解、相信、決定或採取什麼行動？",
+            core_message: "核心資訊 / 決策請求 / 行動",
+            placeholder_core_message: "即使其他內容都沒被記住，受眾至少要記得哪些主張、請求或行動？",
+            delivery_context: "傳遞場景（明確主要模式）",
+            placeholder_delivery_context: "例如：主要為有主講的 20 分鐘管理階層現場評審；次要為會後獨立閱讀的簽核文件。",
+            artifact_afterlife: "簡報後的成果用途",
+            placeholder_artifact_afterlife: "例如：簽核、評審、稽核、留檔、交接或重複使用；沒有後續用途時可留空。",
+            stage1_current_value_hint: "以下內容均可修改或清空，留空即不設限。",
+            content_divergence_locked_hint: "目前流程要求原文和頁面結構保持不變，因此該欄位已鎖定。",
+            custom_behavior_required: "請為每個自訂選項填寫說明，或改回不設限。",
+            mode_behavior_placeholder: "例如：先給結論，再用案例和數據論證",
+            visual_style_behavior_placeholder: "例如：保留充足留白，少用裝飾線條",
+            placeholder_audience: "這份簡報是給誰看的？",
+            placeholder_pages: "如：12-15",
+            hex_override: "微調 HEX 色碼",
+            image_ai_path: "AI 生成圖片路徑",
+            image_strategy: "配圖風格",
+            image_strategy_custom_placeholder: "例如：自然光下的紀實攝影",
+            image_usage_notes: "圖片補充要求（選填）",
+            image_usage_notes_placeholder: "例如：優先真實洗手場景；不要卡通病菌；產品照片保持原樣。",
+            image_usage_required: "請至少選擇一種圖片使用方式。",
+            image_usage_none_exclusive: "「不設限」與「無圖」都只能單獨選擇。",
+            proactive_speaker_notes: "演講稿",
+            proactive_speaker_notes_desc: "預設開啟。無需另行要求，Agent 也會生成講者備忘稿。",
+            proactive_custom_animations: "自訂動畫",
+            proactive_custom_animations_desc: "預設開啟。無需另行要求，Agent 也會製作克制的自訂動畫與 Morph；關閉後不主動新建自訂動畫（已有 sidecar 與策略師動畫建議仍會保留）。",
+            proactive_narration_audio: "旁白音訊",
+            proactive_narration_audio_desc: "預設關閉。這裡保留原始選擇，不改寫講者備忘稿開關；策略師會在設計規範中解析旁白所需的最終備忘稿狀態。",
+            font_heading: "標題",
+            font_body: "正文",
+            primary_language_font: "主要語言字型",
+            english_font: "英文字型",
+            font_picker_hint: "可從清單中選擇，或輸入本機已安裝的字型名稱。",
+            other_installed_font: "其他已安裝字型…",
+            other_font_placeholder: "輸入精確的已安裝字型名稱",
+            font_body_size: "正文基準字級",
+            font_body_size_hint: "所有字級按這個正文基準推導。",
+            body_size_range: "建議 {range} px",
+            body_size_outside: "目前字級超出建議範圍 {range} px",
+            role_size_pt_hint: "約 {pt} pt",
+            delivery_purpose: "閱讀模式",
+            size_role_title: "標題",
+            size_role_subtitle: "副標題",
+            size_role_annotation: "註解",
+            custom_color: "自訂配色",
+            custom_color_placeholder: "用文字描述配色，如：深藍主色、暖橙強調、白色背景——或直接貼上 HEX 值…",
+            role_background: "背景",
+            role_secondary_bg: "次級背景",
+            role_primary: "主色",
+            role_accent: "強調",
+            role_secondary_accent: "次強調",
+            role_body_text: "正文文字",
+            refine_off_desc: "依次生成設計規範和執行鎖，然後自動繼續。",
+            refine_on_desc: "生成設計規範後暫停，並開啟審閱頁面：可逐頁直接修改或留下修改意見；在對話中明確確認後再生成執行鎖並繼續製作。",
+            off_default: "關",
+            on: "開",
+            error_retry: "出錯，請重試"
         }
     };
 
     var LANG = (function () {
         try {
             var stored = window.localStorage.getItem("ppt_lang");
-            if (stored === "zh" || stored === "en" || stored === "ja") return stored;
+            if (stored === "zh" || stored === "en" || stored === "ja" ||
+                    stored === "zh-TW") return stored;
         } catch (e) { /* ignore */ }
         var nav = (navigator.language || navigator.userLanguage || "en").toLowerCase();
-        if (nav.indexOf("zh") === 0) return "zh";
+        if (nav.indexOf("zh") === 0) {
+            if (/\bhans\b/.test(nav)) return "zh";
+            if (/\bhant\b/.test(nav) || /\b(tw|hk|mo)\b/.test(nav)) return "zh-TW";
+            return "zh";
+        }
         if (nav.indexOf("ja") === 0) return "ja";
         return "en";
     })();
@@ -343,53 +609,25 @@
         return dict[key] != null ? dict[key] : key;
     }
 
-    // Fallback stays LANG-relative: zh/en users never see Japanese labels,
-    // ja pages fall back ja → en → zh.
-    var LANG_FALLBACK = { zh: ["zh", "en", "ja"], en: ["en", "zh", "ja"], ja: ["ja", "en", "zh"] };
-    var IMAGE_COMPARISON_LABELS = {
-        rendering: {
-            "vector-illustration": { zh: "矢量插画", en: "Vector illustration", ja: "ベクターイラスト" },
-            flat: { zh: "扁平插画", en: "Flat illustration", ja: "フラットイラスト" },
-            "3d-isometric": { zh: "3D 等距", en: "3D isometric", ja: "3Dアイソメトリック" },
-            "digital-dashboard": { zh: "数字仪表盘", en: "Digital dashboard", ja: "デジタルダッシュボード" },
-            "corporate-photo": { zh: "企业摄影", en: "Corporate photo", ja: "企業写真" },
-            blueprint: { zh: "蓝图线稿", en: "Blueprint", ja: "ブループリント" },
-            editorial: { zh: "编辑杂志", en: "Editorial", ja: "エディトリアル" },
-            "sketch-notes": { zh: "手绘笔记", en: "Sketch notes", ja: "スケッチノート" },
-            "ink-notes": { zh: "墨线笔记", en: "Ink notes", ja: "インクノート" },
-            chalkboard: { zh: "粉笔黑板", en: "Chalkboard", ja: "チョークボード" },
-            watercolor: { zh: "水彩", en: "Watercolor", ja: "水彩" },
-            "warm-scene": { zh: "暖调场景", en: "Warm scene", ja: "暖色シーン" },
-            "screen-print": { zh: "丝网印刷", en: "Screen print", ja: "スクリーンプリント" },
-            "fantasy-animation": { zh: "幻想动画", en: "Fantasy animation", ja: "ファンタジーアニメ" },
-            "pixel-art": { zh: "像素艺术", en: "Pixel art", ja: "ピクセルアート" },
-            nature: { zh: "自然有机", en: "Nature", ja: "自然・オーガニック" },
-            "minimalist-swiss": { zh: "瑞士极简", en: "Minimalist Swiss", ja: "スイスミニマル" },
-            glassmorphism: { zh: "玻璃拟态", en: "Glassmorphism", ja: "グラスモーフィズム" },
-            "vintage-poster": { zh: "复古海报", en: "Vintage poster", ja: "ヴィンテージポスター" },
-            "paper-cut": { zh: "剪纸拼贴", en: "Paper cut", ja: "ペーパーカット" }
-        },
-        palette: {
-            "cool-corporate": { zh: "冷静企业色", en: "Cool corporate", ja: "クール企業色" },
-            "warm-earth": { zh: "暖土色", en: "Warm earth", ja: "ウォームアース" },
-            "tech-neon": { zh: "科技霓虹", en: "Tech neon", ja: "テックネオン" },
-            "editorial-classic": { zh: "经典编辑色", en: "Editorial classic", ja: "エディトリアルクラシック" },
-            macaron: { zh: "马卡龙", en: "Macaron", ja: "マカロン" },
-            "mono-ink": { zh: "单色墨线", en: "Mono ink", ja: "モノインク" },
-            "vivid-launch": { zh: "高饱和发布", en: "Vivid launch", ja: "ビビッドローンチ" },
-            "dark-cinematic": { zh: "暗色电影感", en: "Dark cinematic", ja: "ダークシネマティック" },
-            duotone: { zh: "双色调", en: "Duotone", ja: "デュオトーン" },
-            "nature-organic": { zh: "自然有机色", en: "Nature organic", ja: "自然オーガニック色" },
-            "jewel-tone": { zh: "宝石色", en: "Jewel tone", ja: "ジュエルトーン" },
-            "frost-ice": { zh: "霜冰浅色", en: "Frost ice", ja: "フロストアイス" },
-            "sunset-gradient": { zh: "日落渐变", en: "Sunset gradient", ja: "サンセットグラデーション" },
-            "earthy-dusty": { zh: "尘土大地色", en: "Earthy dusty", ja: "ダスティアース" }
-        }
+    // Preserve the existing locale order, then accept zh_tw-only candidate
+    // prose from any persisted UI language so browser and server validation agree.
+    // Entries are FIELD SUFFIXES, not BCP-47 tags: "zh-TW" data lives in
+    // `<base>_zh_tw` keys, so a hyphenless suffix is used here and in langField().
+    var LANG_FALLBACK = {
+        zh: ["zh", "en", "ja", "zh_tw"],
+        en: ["en", "zh", "ja", "zh_tw"],
+        ja: ["ja", "en", "zh", "zh_tw"],
+        "zh-TW": ["zh_tw", "zh", "en", "ja"]
     };
+    // Suffix used to look up localized catalog/recommendation fields.
+    var LANG_FIELD = { "zh-TW": "zh_tw" };
 
+    function langField(lang) {
+        return LANG_FIELD[lang] || lang;
+    }
     function localized(obj, base) {
         if (!obj) return "";
-        var langKey = base + "_" + LANG;
+        var langKey = base + "_" + langField(LANG);
         if (obj[langKey] != null) return obj[langKey];
         var order = LANG_FALLBACK[LANG] || LANG_FALLBACK.en;
         var i;
@@ -416,40 +654,14 @@
         return localized(option, "desc");
     }
 
-    function groupLabel(group) {
-        return localized(group, "group");
-    }
-
-    function humanizeId(value) {
-        return String(value || "")
-            .replace(/[_-]+/g, " ")
-            .replace(/\b[a-z]/g, function (match) { return match.toUpperCase(); });
-    }
-
-    function langMappedLabel(kind, id) {
-        if (!id) return "";
-        if (id === "custom") return t("custom");
-        var entry = IMAGE_COMPARISON_LABELS[kind] && IMAGE_COMPARISON_LABELS[kind][id];
-        if (!entry) return "";
-        var order = LANG_FALLBACK[LANG] || LANG_FALLBACK.en;
-        for (var i = 0; i < order.length; i += 1) {
-            if (entry[order[i]]) return entry[order[i]];
-        }
-        return entry.en || "";
-    }
-
-    function comparisonValueLabel(kind, id) {
-        return langMappedLabel(kind, id) || humanizeId(id);
-    }
-
     function applyStaticTranslations() {
-        document.documentElement.setAttribute("lang", LANG === "zh" ? "zh-CN" : (LANG === "ja" ? "ja" : "en"));
+        document.documentElement.setAttribute("lang", LANG === "zh" ? "zh-CN" : (LANG === "zh-TW" ? "zh-TW" : (LANG === "ja" ? "ja" : "en")));
         document.querySelectorAll("[data-i18n]").forEach(function (node) {
             node.textContent = t(node.getAttribute("data-i18n"));
         });
     }
 
-    var LANG_NAMES = { zh: "中文", en: "English", ja: "日本語" };
+    var LANG_NAMES = { zh: "中文", en: "English", ja: "日本語", "zh-TW": "繁體中文" };
 
     function refreshLangToggle(toggleBtn) {
         // Custom dropdown (OS-independent): button shows the CURRENT language.
@@ -465,10 +677,23 @@
 
     // ---- state -----------------------------------------------------------
     var CAT = null;     // catalogs.json — finite option universe
-    var REC = null;     // recommendations.json — AI picks + candidates
-    var ICON_PREVIEWS = {};  // /api/icon-previews — real SVG samples from templates/icons
-    var AI_IMAGE_COMPARISON = {};  // /api/ai-image-comparison — reference PNG options
+    var REC = null;     // current recommendation stage
     var STATE = {};
+    var VISUAL_FIELDS = ["mode", "visual_style", "color", "typography", "icons", "image_strategy"];
+    var ACTIVE_DIRECTION = "unrestricted";
+    var VISUAL_EDITS = new Set();
+    var STAGE = 1;
+    var STYLE_FIELDS = ["visual_style", "image_strategy", "mode"];
+    var PRESET_FILTERS = {};
+    var EDITORS = new Set();
+    var OPEN_DRAWERS = new Set();
+
+    var TEMPLATE_KINDS = ["brand", "style", "layout", "deck"];
+    var TEMPLATE_OPTIONS = null;
+    var TEMPLATE_CANDIDATES = [];
+    var TEMPLATE_SELECTED_KEYS = [];
+    var TEMPLATE_SELECTIONS = { brand: "", style: "", layout: "", deck: "", explicit: "" };
+    var TEMPLATE_MODE = "";
     var REC_ALIASES = {
         icons: {
             line: "tabler-outline",
@@ -492,177 +717,474 @@
         return node;
     }
 
-    function previewNode(kind, id) {
-        var node = el("div", "option-preview option-preview-" + kind);
-        node.setAttribute("aria-hidden", "true");
-        if (kind === "visual_style") {
-            appendVisualStyleImage(node, id);
-            return node;
-        }
-        var markup = kind === "icons" ? iconStylePreview(id) : "";
-        if (!markup) return null;
-        node.innerHTML = markup;
-        return node;
+
+    function section(host, titleKey) {
+        var sec = el("section", "section");
+        var head = el("h2", "section-head");
+        head.appendChild(el("span", "section-num", String(host.children.length + 1)));
+        head.appendChild(el("span", "section-title", t(titleKey)));
+        sec.appendChild(head);
+        host.appendChild(sec);
+        return sec;
     }
 
-    function visualStylePreviewSrc(id) {
-        return "/static/style_previews/" + encodeURIComponent(id || "") + ".svg";
+    function setting(host, key, titleKey) {
+        var row = el("div", "setting");
+        row.dataset.field = key;
+        var label = el("div", "setting-label", t(titleKey || key));
+        label.id = "label-" + key;
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-labelledby", label.id);
+        row.appendChild(label);
+        var body = el("div", "setting-content");
+        row.appendChild(body);
+        host.appendChild(row);
+        return body;
     }
 
-    function appendVisualStyleImage(parent, id) {
-        var img = document.createElement("img");
-        img.alt = "";
-        img.loading = "lazy";
-        img.src = visualStylePreviewSrc(id);
-        img.onerror = function () {
-            parent.innerHTML = visualStylePreview(id);
-        };
-        parent.appendChild(img);
+    function clearStatus() {
+        document.getElementById("confirm-status").textContent = "";
     }
 
-    function escapeHtml(value) {
-        return String(value == null ? "" : value)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;");
+    function markSelected(button, selected) {
+        button.classList.toggle("selected", selected);
+        button.setAttribute("aria-pressed", String(selected));
     }
 
-    function visualStylePreview(id) {
-        var label = escapeHtml(humanizeId(id) || t("sub_visual"));
-        var fallback = escapeHtml(t("error_retry"));
-        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">' +
-            '<rect width="1280" height="720" fill="#F8FAFC"/>' +
-            '<path d="M0 160H1280M0 360H1280M0 560H1280M220 0V720M640 0V720M1060 0V720" stroke="#E2E8F0" stroke-width="2"/>' +
-            '<rect x="116" y="96" width="1048" height="528" rx="28" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="3"/>' +
-            '<rect x="164" y="148" width="360" height="34" rx="17" fill="#111827"/>' +
-            '<rect x="164" y="228" width="520" height="20" rx="10" fill="#CBD5E1"/>' +
-            '<rect x="164" y="274" width="440" height="20" rx="10" fill="#E2E8F0"/>' +
-            '<rect x="760" y="188" width="292" height="236" rx="22" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="3"/>' +
-            '<path d="M808 378L874 308L942 348L1012 258" fill="none" stroke="#2563EB" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>' +
-            '<circle cx="1012" cy="258" r="22" fill="#0F172A"/>' +
-            '<rect x="164" y="464" width="220" height="24" rx="12" fill="#94A3B8"/>' +
-            '<text x="164" y="548" fill="#475569" font-family="Arial, sans-serif" font-size="34">' + label + '</text>' +
-            '<text x="164" y="594" fill="#94A3B8" font-family="Arial, sans-serif" font-size="24">' + fallback + '</text>' +
-            '</svg>';
-    }
-
-    function iconStylePreview(id) {
-        var common = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"';
-        var samples = ICON_PREVIEWS[id] || [];
-        if (samples.length) {
-            var sample = samples[0] || {};
-            return '<div class="real-icon-preview real-icon-preview-' + escapeHtml(id) + '">' +
-                '<div class="real-icon-sample"><div class="real-icon-mark">' +
-                (sample.svg || "") +
-                '</div><span class="real-icon-label">' + escapeHtml(sample.name || "") + '</span></div>' +
-                '</div>';
-        }
-        if (id === "emoji") return '<svg ' + common + '><rect width="160" height="100" rx="10" fill="#FFF7ED"/><text x="80" y="60" text-anchor="middle" font-size="34">📊</text></svg>';
-        if (id === "none") return '<svg ' + common + '><rect width="160" height="100" rx="10" fill="#FFFFFF"/><rect x="22" y="20" width="116" height="9" rx="4.5" fill="#111827"/><rect x="22" y="42" width="90" height="6" rx="3" fill="#CBD5E1"/><rect x="22" y="56" width="104" height="6" rx="3" fill="#CBD5E1"/><rect x="22" y="70" width="70" height="6" rx="3" fill="#CBD5E1"/><path d="M118 42l24 24M142 42l-24 24" stroke="#94A3B8" stroke-width="3" stroke-linecap="round"/></svg>';
-        return "";
-    }
-
-    function comparisonImageUrl(kind, id) {
-        var value = String(id || "").trim();
-        if (!value || value === "custom") return "";
-        if (!/^[A-Za-z0-9_.-]+$/.test(value)) return "";
-        return "/ai-image-comparison/" + kind + "/" + encodeURIComponent(value) + ".png";
-    }
-
-    function appendImageStrategyPreviews(card, candidate) {
-        if (candidate.rendering === "custom" || candidate.palette === "custom") return;
-        var previews = [
-            [t("image_strategy_rendering"), comparisonImageUrl("rendering", candidate.rendering)],
-            [t("image_strategy_palette"), comparisonImageUrl("palette", candidate.palette)]
-        ].filter(function (item) { return item[1]; });
-        if (!previews.length) return;
-        var row = el("div", "image-strategy-previews");
-        previews.forEach(function (item) {
-            var frame = el("div", "image-strategy-preview");
-            var img = document.createElement("img");
-            img.alt = item[0];
-            img.loading = "lazy";
-            img.src = item[1];
-            img.onerror = function () {
-                frame.remove();
-                if (!row.childElementCount) row.remove();
-            };
-            frame.appendChild(img);
-            frame.appendChild(el("span", "image-strategy-preview-label", item[0]));
-            row.appendChild(frame);
+    function markChoice(group, id) {
+        group.querySelectorAll(".chip").forEach(function (button) {
+            markSelected(button, button.dataset.value === id);
         });
-        card.appendChild(row);
+    }
+
+    // Suggestions are display data. Only a click enters the normal choice path.
+    function suggestion(key) {
+        if (visualFieldLocked(key)) return;
+        var value = REC.suggestions && REC.suggestions[key];
+        if (value === "unrestricted" || (key === "image_usage" && value && value[0] === "unrestricted")) return;
+        return value;
+    }
+
+    function suggestedIds(key) {
+        var entries = suggestion(key) || [];
+        if (!Array.isArray(entries)) entries = [entries];
+        return new Map(entries.map(function (item) {
+            return typeof item === "string" ? [item, ""] : [item.id, localized(item, "note")];
+        }));
+    }
+
+    function suggestionBadge(host) {
+        host.appendChild(el("span", "suggestion-badge", t("suggested")));
+    }
+
+    function badgeChoices(group, key) {
+        var suggested = suggestedIds(key);
+        if (!suggested.size) return;
+        group.querySelectorAll(".chip").forEach(function (button) {
+            var id = button.dataset.value;
+            if (!suggested.has(id)) return;
+            suggestionBadge(button);
+            if (suggested.get(id)) button.title = suggested.get(id);
+        });
+    }
+
+    function suggestionHint(host, label, onApply) {
+        var button = el("button", "suggestion-hint", label);
+        button.type = "button";
+        button.addEventListener("click", function () {
+            clearStatus();
+            onApply();
+        });
+        host.appendChild(button);
+    }
+
+    function suggestionShelf(host) {
+        var title = t("suggestion_heading");
+        host.appendChild(el("h3", "suggestion-heading", title));
+        var grid = el("div", "suggestion-shelf");
+        grid.setAttribute("role", "group");
+        grid.setAttribute("aria-label", title);
+        host.appendChild(grid);
+        return grid;
+    }
+
+    function choices(host, list, selected, onSelect, disabled) {
+        var row = el("div", "chips");
+        list.forEach(function (item) {
+            var active = Array.isArray(selected) ? selected.includes(item.id) : selected === item.id;
+            var button = el("button", "chip" + (active ? " selected" : ""));
+            button.type = "button";
+            button.dataset.value = item.id;
+            button.disabled = !!disabled;
+            button.title = disabled ? t("profile_locked") : optionDesc(item);
+            button.setAttribute("aria-pressed", String(active));
+            button.appendChild(el("span", "chip-text", optionLabel(item)));
+            button.addEventListener("click", function () {
+                clearStatus();
+                onSelect(item.id);
+            });
+            row.appendChild(button);
+        });
+        host.appendChild(row);
         return row;
     }
 
-    function comparisonItems(kind) {
-        return (AI_IMAGE_COMPARISON && AI_IMAGE_COMPARISON[kind]) || [];
+    function selectField(host, key, options, onChange, locked) {
+        var slot = el("div", "choice-slot");
+        function paint() {
+            slot.innerHTML = "";
+            var group = choices(slot, options, STATE[key], function (value) {
+                STATE[key] = value;
+                if (onChange) onChange(value);
+                paint();
+            }, locked || recommendationFieldLocked(key));
+            badgeChoices(group, key);
+        }
+        paint();
+        host.appendChild(slot);
     }
 
-    function comparisonItem(kind, id) {
-        var items = comparisonItems(kind);
-        for (var i = 0; i < items.length; i += 1) {
-            if (items[i] && items[i].id === id) return items[i];
+    function drawer(host, key, titleKey, expanded) {
+        var details = el("details", "drawer");
+        details.dataset.field = key;
+        details.open = expanded || OPEN_DRAWERS.has(key);
+        details.appendChild(el("summary", "", t(titleKey)));
+        details.addEventListener("toggle", function () {
+            if (details.open) OPEN_DRAWERS.add(key);
+            else OPEN_DRAWERS.delete(key);
+        });
+        host.appendChild(details);
+        return details;
+    }
+
+    function inputField(host, key, labelKey, placeholder, rows) {
+        var field = el("label", "input-field");
+        if (labelKey) field.appendChild(el("span", "subfield-label", t(labelKey)));
+        var input = el(rows ? "textarea" : "input", "text-input");
+        if (rows) input.rows = rows;
+        else input.type = "text";
+        input.name = key;
+        input.dir = "auto";
+        input.placeholder = placeholder ? t(placeholder) : "";
+        input.value = STATE[key] || "";
+        input.readOnly = recommendationFieldLocked(key);
+        input.addEventListener("input", function () {
+            STATE[key] = input.value;
+            clearStatus();
+        });
+        field.appendChild(input);
+        host.appendChild(field);
+        return input;
+    }
+
+    // ---- Stage 1 template selection --------------------------------------
+    function normalizeTemplateCandidates(raw, source, kind) {
+        if (!Array.isArray(raw)) return [];
+        return raw.filter(function (candidate) {
+            return candidate && candidate.key != null && String(candidate.key).trim();
+        }).map(function (candidate) {
+            var normalized = Object.assign({}, candidate);
+            normalized.key = String(candidate.key);
+            normalized.source = source;
+            if (kind) normalized.kind = kind;
+            return normalized;
+        });
+    }
+
+    function initTemplateOptions(data) {
+        var library = data && data.library && typeof data.library === "object"
+            ? data.library : {};
+        var defaultMode = data && data.default_mode;
+        if (defaultMode !== "free_design" && defaultMode !== "templates") {
+            throw new Error("template_options.default_mode must be free_design or templates");
+        }
+        var normalized = {
+            options_sha256: data && data.options_sha256,
+            lang: data && data.lang,
+            default_mode: defaultMode,
+            library: {},
+            explicit: [],
+            preselected_keys: Array.isArray(data && data.preselected_keys)
+                ? data.preselected_keys.map(String) : []
+        };
+        TEMPLATE_CANDIDATES = [];
+        TEMPLATE_KINDS.forEach(function (kind) {
+            var candidates = normalizeTemplateCandidates(library[kind], "library", kind);
+            normalized.library[kind] = candidates;
+            TEMPLATE_CANDIDATES = TEMPLATE_CANDIDATES.concat(candidates);
+        });
+        normalized.explicit = normalizeTemplateCandidates(data && data.explicit, "explicit", "");
+        TEMPLATE_CANDIDATES = TEMPLATE_CANDIDATES.concat(normalized.explicit);
+        var candidatesByKey = Object.create(null);
+        TEMPLATE_CANDIDATES.forEach(function (candidate) {
+            if (candidatesByKey[candidate.key]) {
+                throw new Error("Duplicate template option key: " + candidate.key);
+            }
+            candidatesByKey[candidate.key] = candidate;
+        });
+        TEMPLATE_SELECTIONS = emptyTemplateSelections();
+        normalized.preselected_keys.filter(function (key, index, all) {
+            return all.indexOf(key) === index;
+        }).forEach(function (key) {
+            var candidate = candidatesByKey[key];
+            var slot = templateSelectionSlot(candidate);
+            if (!candidate || !slot) {
+                throw new Error("Invalid preselected template key: " + key);
+            }
+            if (slot === "explicit") {
+                if (TEMPLATE_SELECTIONS.explicit.indexOf(candidate.workspace_root) < 0) {
+                    TEMPLATE_SELECTIONS.explicit.push(candidate.workspace_root);
+                }
+                return;
+            }
+            if (TEMPLATE_SELECTIONS[slot] && TEMPLATE_SELECTIONS[slot] !== key) {
+                throw new Error("Multiple preselected templates for slot: " + slot);
+            }
+            TEMPLATE_SELECTIONS[slot] = key;
+        });
+        // Publish options before syncing: expanding an explicit root into its
+        // kinds reads TEMPLATE_OPTIONS, so a preselected root would otherwise
+        // resolve to zero keys on first load.
+        TEMPLATE_OPTIONS = normalized;
+        syncTemplateSelectionState();
+        TEMPLATE_MODE = normalized.default_mode;
+    }
+
+    function emptyTemplateSelections() {
+        return { brand: "", style: "", layout: "", deck: "", explicit: [] };
+    }
+
+    function templateSelectionSlot(candidate) {
+        if (!candidate) return "";
+        if (candidate.source === "explicit") return "explicit";
+        if (candidate.source === "library" && TEMPLATE_KINDS.indexOf(candidate.kind) >= 0) {
+            return candidate.kind;
+        }
+        return "";
+    }
+
+    function templateCandidateByKey(key) {
+        key = String(key || "");
+        for (var i = 0; i < TEMPLATE_CANDIDATES.length; i += 1) {
+            if (TEMPLATE_CANDIDATES[i].key === key) return TEMPLATE_CANDIDATES[i];
         }
         return null;
     }
 
-    function comparisonLabel(item, kind) {
-        return item ? (comparisonValueLabel(kind, item.id) || item.label || item.id || "") : "";
+    function explicitCandidatesForRoot(workspaceRoot) {
+        var root = String(workspaceRoot || "");
+        if (!root) return [];
+        return ((TEMPLATE_OPTIONS && TEMPLATE_OPTIONS.explicit) || [])
+            .filter(function (candidate) { return candidate.workspace_root === root; });
     }
 
-    function firstComparisonId(kind, fallback) {
-        var items = comparisonItems(kind);
-        if (fallback === "custom") return fallback;
-        if (fallback && comparisonItem(kind, fallback)) return fallback;
-        return items.length ? items[0].id : (fallback || "");
+    // One supplied path is one workspace, and its kinds compose rather than
+    // compete. Selecting that root therefore takes every kind it exposes.
+    function explicitRootOptions() {
+        var roots = [];
+        var seen = Object.create(null);
+        ((TEMPLATE_OPTIONS && TEMPLATE_OPTIONS.explicit) || []).forEach(function (candidate) {
+            var root = candidate.workspace_root || "";
+            if (!root || seen[root]) return;
+            seen[root] = true;
+            var kinds = explicitCandidatesForRoot(root).map(function (item) {
+                return templateKindLabel(item.kind);
+            });
+            roots.push({
+                key: root,
+                label: candidate.label || root,
+                summary: kinds.join(" + "),
+                workspace_root: root
+            });
+        });
+        return roots;
     }
 
-    function comparisonSelect(kind, value) {
-        var select = el("select", "text-input image-strategy-select");
-        comparisonItems(kind).forEach(function (item) {
-            var option = document.createElement("option");
-            option.value = item.id;
-            option.textContent = comparisonLabel(item, kind);
+    function syncTemplateSelectionState() {
+        TEMPLATE_SELECTED_KEYS = TEMPLATE_KINDS.map(function (kind) {
+            return TEMPLATE_SELECTIONS[kind];
+        });
+        TEMPLATE_SELECTIONS.explicit.forEach(function (root) {
+            explicitCandidatesForRoot(root).forEach(function (candidate) {
+                TEMPLATE_SELECTED_KEYS.push(candidate.key);
+            });
+        });
+        TEMPLATE_SELECTED_KEYS = TEMPLATE_SELECTED_KEYS.filter(Boolean);
+    }
+
+    function templateCandidateTitle(candidate) {
+        return localized(candidate, "label") || candidate.label || candidate.id || candidate.key;
+    }
+
+    function templateCandidateSummary(candidate) {
+        return localized(candidate, "summary") || candidate.summary || "";
+    }
+
+    function templateKindLabel(kind) {
+        return t("template_kind_" + kind);
+    }
+
+    function chooseFreeDesign() {
+        TEMPLATE_SELECTIONS = emptyTemplateSelections();
+        syncTemplateSelectionState();
+        TEMPLATE_MODE = "free_design";
+        updateTemplateSelectionControls();
+    }
+
+    function chooseTemplateMode() {
+        TEMPLATE_MODE = "templates";
+        updateTemplateSelectionControls();
+    }
+
+    function chooseTemplateForSlot(slot, key) {
+        TEMPLATE_SELECTIONS[slot] = String(key || "");
+        syncTemplateSelectionState();
+        TEMPLATE_MODE = "templates";
+        updateTemplateSelectionControls();
+    }
+
+    function chooseExplicitTemplateRoot(root, selected) {
+        TEMPLATE_SELECTIONS.explicit = TEMPLATE_SELECTIONS.explicit.filter(function (value) {
+            return value !== root;
+        });
+        if (selected) TEMPLATE_SELECTIONS.explicit.push(root);
+        syncTemplateSelectionState();
+        TEMPLATE_MODE = "templates";
+        updateTemplateSelectionControls();
+    }
+
+    function templateOptionTitle(candidate) {
+        var details = [];
+        var summary = templateCandidateSummary(candidate);
+        if (summary) details.push(summary);
+        if (candidate.workspace_root) details.push(candidate.workspace_root);
+        return details.join(" · ");
+    }
+
+    function renderTemplateSelectField(slot, label, candidates) {
+        var field = el("div", "template-select-field template-select-field-" + slot);
+        var selectId = "template-select-" + slot;
+        var fieldLabel = el("label", "template-select-label", label);
+        fieldLabel.setAttribute("for", selectId);
+        field.appendChild(fieldLabel);
+
+        var select = el("select", "template-select");
+        select.id = selectId;
+        select.setAttribute("data-template-slot", slot);
+        var none = el("option", "", t("template_select_none"));
+        none.value = "";
+        select.appendChild(none);
+        candidates.forEach(function (candidate) {
+            var option = el("option", "", templateCandidateTitle(candidate));
+            option.value = candidate.key;
+            var title = templateOptionTitle(candidate);
+            if (title) option.title = title;
             select.appendChild(option);
         });
-        var customOption = document.createElement("option");
-        customOption.value = "custom";
-        customOption.textContent = t("custom");
-        select.appendChild(customOption);
-        select.value = firstComparisonId(kind, value);
-        return select;
+        select.value = TEMPLATE_SELECTIONS[slot] || "";
+        select.disabled = !candidates.length;
+        select.addEventListener("change", function () {
+            chooseTemplateForSlot(slot, select.value);
+        });
+        field.appendChild(select);
+
+        return field;
     }
 
-    function imageStrategyColorSummary(candidate) {
-        var behavior = localized(candidate || {}, "color");
-        return t("image_strategy_color_follow") + (behavior ? " " + behavior : "");
+    function renderExplicitTemplateChoices() {
+        var field = el("div", "template-select-field template-select-field-explicit");
+        field.appendChild(el("div", "template-select-label", t("template_source_explicit")));
+        var roots = explicitRootOptions();
+        field.appendChild(el("div", "template-select-help",
+            roots.length ? t("template_explicit_hint") : t("template_none_explicit")));
+        roots.forEach(function (candidate) {
+            var label = el("label", "template-select-help");
+            var checkbox = el("input", "template-explicit-choice");
+            checkbox.type = "checkbox";
+            checkbox.value = candidate.workspace_root;
+            checkbox.checked = TEMPLATE_SELECTIONS.explicit.indexOf(checkbox.value) >= 0;
+            checkbox.addEventListener("change", function () {
+                chooseExplicitTemplateRoot(checkbox.value, checkbox.checked);
+            });
+            label.appendChild(checkbox);
+            label.appendChild(el("span", "", templateCandidateTitle(candidate) + " · " + candidate.summary));
+            label.appendChild(el("code", "template-selected-path-value", candidate.workspace_root));
+            field.appendChild(label);
+        });
+        return field;
     }
 
-    // Section numbers run 1..N within the stage currently rendered; the counter is
-    // reset at the top of renderForStage. The legacy `num` arg is ignored so each
-    // stage numbers its own sections cleanly (stage 2 is not a continuation of 1).
-    var _secCounter = 0;
-    function section(num, titleKey, noteText) {
-        _secCounter += 1;
-        var sec = el("div", "section");
-        var head = el("div", "section-head");
-        head.appendChild(el("span", "section-num", String(_secCounter)));
-        head.appendChild(el("span", "section-title", t(titleKey)));
-        if (noteText) head.appendChild(el("span", "section-note", noteText));
-        sec.appendChild(head);
-        return sec;
+    function renderTemplateModeChoice(id, mode, titleKey, descKey, onSelect) {
+        var selected = TEMPLATE_MODE === mode;
+        var choice = el("button", "template-mode-choice" + (selected ? " selected" : ""));
+        choice.id = id;
+        choice.type = "button";
+        choice.setAttribute("aria-pressed", selected ? "true" : "false");
+        choice.appendChild(el("span", "template-choice-radio"));
+        var copy = el("span", "template-choice-copy");
+        copy.appendChild(el("span", "template-choice-title", t(titleKey)));
+        copy.appendChild(el("span", "template-choice-desc", t(descKey)));
+        choice.appendChild(copy);
+        choice.addEventListener("click", onSelect);
+        return choice;
     }
 
-    function setSectionNote(sec, text) {
-        var head = sec.querySelector(".section-head");
-        var note = head.querySelector(".section-note");
-        if (!note) {
-            note = el("span", "section-note");
-            head.appendChild(note);
+    function renderTemplateSelection(host) {
+        if (!TEMPLATE_OPTIONS) return;
+        var sec = section(host, "sec_template_choice");
+        var choices = el("div", "template-mode-choices");
+        choices.appendChild(renderTemplateModeChoice(
+            "template-free-choice", "free_design", "template_free_title",
+            "template_free_desc", chooseFreeDesign
+        ));
+        var useChoice = renderTemplateModeChoice(
+            "template-use-choice", "templates", "template_use_title",
+            "template_use_desc", chooseTemplateMode
+        );
+        useChoice.setAttribute("aria-controls", "template-selector-panel");
+        choices.appendChild(useChoice);
+        sec.appendChild(choices);
+
+        var panel = el("div", "template-selector-panel");
+        panel.id = "template-selector-panel";
+        panel.appendChild(el("div", "template-selector-hint", t("template_library_hint")));
+        var grid = el("div", "template-select-grid");
+        TEMPLATE_KINDS.forEach(function (kind) {
+            var candidates = TEMPLATE_OPTIONS.library[kind] || [];
+            grid.appendChild(renderTemplateSelectField(kind, templateKindLabel(kind), candidates));
+        });
+        grid.appendChild(renderExplicitTemplateChoices());
+        panel.appendChild(grid);
+        sec.appendChild(panel);
+        inputField(sec, "reference_doc", "reference_doc", "reference_placeholder");
+        updateTemplateSelectionControls();
+    }
+
+    function updateTemplateSelectionControls() {
+        var freeChoice = document.getElementById("template-free-choice");
+        var useChoice = document.getElementById("template-use-choice");
+        var selectorPanel = document.getElementById("template-selector-panel");
+        var freeSelected = TEMPLATE_MODE === "free_design";
+        var templatesSelected = TEMPLATE_MODE === "templates";
+        if (freeChoice) {
+            freeChoice.classList.toggle("selected", freeSelected);
+            freeChoice.setAttribute("aria-pressed", freeSelected ? "true" : "false");
         }
-        note.textContent = text;
+        if (useChoice) {
+            useChoice.classList.toggle("selected", templatesSelected);
+            useChoice.setAttribute("aria-pressed", templatesSelected ? "true" : "false");
+            useChoice.setAttribute("aria-expanded", templatesSelected ? "true" : "false");
+        }
+        if (selectorPanel) selectorPanel.hidden = !templatesSelected;
+        TEMPLATE_KINDS.forEach(function (slot) {
+            var select = document.getElementById("template-select-" + slot);
+            if (select) select.value = TEMPLATE_SELECTIONS[slot] || "";
+        });
+        document.querySelectorAll(".template-explicit-choice").forEach(function (checkbox) {
+            checkbox.checked = TEMPLATE_SELECTIONS.explicit.indexOf(checkbox.value) >= 0;
+        });
+        var status = document.getElementById("confirm-status");
+        if (status) status.textContent = "";
     }
 
     function normalizeRecId(field, value) {
@@ -681,162 +1203,23 @@
         return normalized ? [normalized] : [];
     }
 
-    function legacyRecId(field) {
-        if (!REC) return null;
-        if (field === "canvas") return REC.canvas && REC.canvas.value;
-        if (field === "visual_style") return REC.visual_style || (REC.style && REC.style.value);
-        if (field === "icons") return REC.icons && REC.icons.value;
-        if (field === "image_usage") return REC.images && REC.images.value;
-        if (field === "image_ai_path") return REC.image_ai_path || (REC.images && REC.images.ai_path);
-        if (field === "formula_policy") return REC.typography && REC.typography.formula_policy && REC.typography.formula_policy.value;
-        if (field === "generation_mode") return REC.generation_mode && REC.generation_mode.value;
-        return REC[field] && REC[field].value;
+    function recValue(key) {
+        if (recommendationFieldLocked(key)) return REC[key].value;
+        var recommend = REC.recommend || {};
+        if (key in recommend) return recommend[key];
+        var field = REC[key];
+        return field && typeof field === "object" && !Array.isArray(field) ? field.value : field;
     }
 
-    function recId(field) {
-        var value = (REC && REC.recommend && REC.recommend[field]) || legacyRecId(field);
-        return normalizeRecId(field, value || null);
+    function booleanRecommendation(field, fallback) {
+        if (!REC || !Object.prototype.hasOwnProperty.call(REC, field)) return fallback;
+        var spec = REC[field];
+        var value = spec && typeof spec === "object" ? spec.value : spec;
+        return typeof value === "boolean" ? value : fallback;
     }
 
-    function recValue(field) {
-        return (REC && REC.recommend && REC.recommend[field]) || legacyRecId(field);
-    }
-    // Guaranteed recommendation: the AI's pick, or the first catalog option as a
-    // fallback so an enumerable field ALWAYS shows a badged recommendation.
-    function recOrFirst(field, list) {
-        var r = recId(field);
-        if (r != null && r !== "") return r;
-        return firstId(list);
-    }
-    // Render an enumerable field: ALL options from the catalog, recommended one
-    // badged, current selection from STATE, plus a trailing Custom box.
-    // `list` is either a flat array of {id,label,desc,dim,viewbox} or a grouped array
-    // of {group, items:[...]}.
-    function enumField(parent, list, recommendedId, getVal, setVal, opts2) {
-        list = list || [];
-        opts2 = opts2 || {};
-        var grouped = list.length && list[0] && list[0].items;
-        var flat = grouped ? list.reduce(function (a, g) { return a.concat(g.items || []); }, []) : list;
-        var ids = flat.map(function (o) { return o.id; });
-        // Optional personality spectrum: instead of a single ★ recommendation,
-        // the AI marks a few catalog ids (safe / shifted / bold) each with a
-        // temperament tag + a real-world analogy note. Replaces the single badge.
-        var spectrum = (opts2.spectrum && opts2.spectrum.length) ? opts2.spectrum : null;
-        var specById = {};
-        if (spectrum) spectrum.forEach(function (s) {
-            if (s && s.id) specById[s.id] = { tag: localized(s, "tag"), note: localized(s, "note") };
-        });
-        var allowCustom = opts2.allowCustom === true;  // only for fields not fully enumerable
-        var customSentinel = opts2.customSentinel || "";
-        var customInvalidValues = opts2.customInvalidValues || [];
-        var cur = getVal();
-        var isCustom = cur != null && cur !== "" && ids.indexOf(cur) === -1;
-        if (!allowCustom && isCustom) {
-            // closed field with an out-of-catalog value → snap to recommended/first
-            cur = ids.indexOf(recommendedId) >= 0 ? recommendedId : ids[0];
-            setVal(cur);
-            isCustom = false;
-        }
-
-        var allChips = [];
-        var customInput = el("input", "text-input custom-input");
-        if (opts2.inputClass) customInput.classList.add(opts2.inputClass);
-        customInput.type = "text";
-        customInput.placeholder = opts2.placeholder || t("custom_placeholder");
-        customInput.style.display = "none";
-
-        function deselect() { allChips.forEach(function (c) { c.classList.remove("selected"); }); }
-        function makeChip(o) {
-            var label = optionLabel(o);
-            var desc = optionDesc(o);
-            var spec = specById[o.id];
-            var chip = el("div", "chip");
-            var preview = previewNode(opts2.preview, o.id);
-            if (preview) {
-                chip.classList.add("chip-with-preview");
-                chip.classList.add("chip-preview-" + opts2.preview);
-                chip.appendChild(preview);
-            }
-            var copy = el("div", "chip-copy");
-            if (o.viewbox) {
-                label = label + (o.dim ? " · " + o.dim : "");
-            } else {
-                if (o.dim) label += " · " + o.dim;
-                if (desc) label += (LANG === "zh" || LANG === "ja" ? "：" : " — ") + desc;
-                if (spec && spec.note) label += " · " + spec.note;
-            }
-            copy.appendChild(el("span", "chip-text", label));
-            if (spec) {
-                // spectrum pick: badge shows its temperament tag, not the generic ★
-                chip.classList.add("recommended");
-                copy.appendChild(el("span", "rec-badge", "★ " + (spec.tag || t("recommended"))));
-            } else if (!spectrum && o.id === recommendedId) {
-                chip.classList.add("recommended");
-                copy.appendChild(el("span", "rec-badge", "★ " + t("recommended")));
-            }
-            chip.appendChild(copy);
-            if (!isCustom && o.id === cur) chip.classList.add("selected");
-            chip.addEventListener("click", function () {
-                deselect();
-                chip.classList.add("selected");
-                customInput.style.display = "none";
-                setVal(o.id);
-            });
-            allChips.push(chip);
-            return chip;
-        }
-
-        if (grouped) {
-            list.forEach(function (g) {
-                if (groupLabel(g)) parent.appendChild(el("div", "group-label", groupLabel(g)));
-                var row = el("div", "chips");
-                (g.items || []).forEach(function (o) { row.appendChild(makeChip(o)); });
-                parent.appendChild(row);
-            });
-            if (allowCustom) {
-                var lastRow = el("div", "chips");
-                lastRow.appendChild(buildCustomChip());
-                parent.appendChild(lastRow);
-            }
-        } else {
-            var wrap = el("div", "chips");
-            flat.forEach(function (o) { wrap.appendChild(makeChip(o)); });
-            if (allowCustom) wrap.appendChild(buildCustomChip());
-            parent.appendChild(wrap);
-        }
-        if (allowCustom) parent.appendChild(customInput);
-
-        function buildCustomChip() {
-            var customChip = el("div", "chip", t("custom"));
-            if (recommendedId && ids.indexOf(recommendedId) === -1) {
-                customChip.classList.add("recommended");
-                customChip.appendChild(el("span", "rec-badge", "★ " + t("recommended")));
-            }
-            if (isCustom) {
-                customChip.classList.add("selected");
-                customInput.style.display = "block";
-                customInput.value = customInvalidValues.indexOf(cur) >= 0 ? "" : cur;
-            }
-            customChip.addEventListener("click", function () {
-                deselect();
-                customChip.classList.add("selected");
-                customInput.style.display = "block";
-                customInput.focus();
-                setVal(customInput.value || customSentinel);
-            });
-            allChips.push(customChip);
-            return customChip;
-        }
-        customInput.addEventListener("input", function () { setVal(customInput.value || customSentinel); });
-    }
-
-    function textField(parent, getVal, setVal, placeholderKey, numeric) {
-        var input = el("input", numeric ? "num-input" : "text-input");
-        input.type = "text";
-        input.value = getVal() || "";
-        input.placeholder = t(placeholderKey);
-        input.addEventListener("input", function () { setVal(input.value); });
-        parent.appendChild(input);
+    function recommendationFieldLocked(field) {
+        return !!(REC && REC[field] && typeof REC[field] === "object" && REC[field].locked === true);
     }
 
     function normPalette(c) {
@@ -864,41 +1247,183 @@
         return collect(c);
     }
 
+    function recommendationLanguage() {
+        // `lang` controls the Confirm UI language; it is not evidence of the
+        // deck's content language. New staged files carry `primary_language`.
+        var raw = REC && (REC.primary_language || REC.content_language || REC.language);
+        if (raw && typeof raw === "object") {
+            raw = raw.value || raw.id || raw.code || "";
+        }
+        // The API is the single normalizer; the browser consumes its canonical
+        // value instead of maintaining a second alias table.
+        return String(raw || "und").trim().replace(/_/g, "-");
+    }
+
+    function isEnglishProject() {
+        return /^en(?:-|$)/i.test(recommendationLanguage());
+    }
+
+    function stringList(value) {
+        if (Array.isArray(value)) return value.map(String);
+        if (value == null || value === "") return [];
+        return [String(value)];
+    }
+
+    function normalizedFontToken(value) {
+        return String(value || "").trim().toLowerCase().replace(/[_\s]+/g, "-");
+    }
+
+    function fontScriptTokens(language) {
+        var parts = normalizedFontToken(language).split("-");
+        var base = parts[0];
+        if (!base || base === "und") return [];
+        var explicitScript = parts.filter(function (part) {
+            return /^[a-z]{4}$/.test(part);
+        })[0];
+        if (explicitScript) return [explicitScript];
+        if (base === "en") return ["latin", "latn", "english"];
+        if (base === "zh") {
+            if (parts.indexOf("cn") >= 0 || parts.indexOf("sg") >= 0) {
+                return ["han", "hans", "cjk", "chinese", "zh"];
+            }
+            if (parts.indexOf("tw") >= 0 || parts.indexOf("hk") >= 0 ||
+                    parts.indexOf("mo") >= 0) {
+                return ["han", "hant", "cjk", "chinese", "zh"];
+            }
+            return ["han", "hans", "cjk", "chinese", "zh"];
+        }
+        if (base === "ja") return ["han", "jpan", "kana", "hiragana", "katakana", "cjk", "japanese", "ja"];
+        if (base === "ko") return ["hangul", "kore", "han", "cjk", "korean", "ko"];
+        if (["ru", "uk", "bg", "sr", "mk"].indexOf(base) >= 0) return ["cyrl", "cyrillic"];
+        if (["ar", "fa", "ur"].indexOf(base) >= 0) return ["arab", "arabic"];
+        if (base === "he" || base === "iw") return ["hebr", "hebrew"];
+        if (base === "el") return ["grek", "greek"];
+        if (base === "th") return ["thai"];
+        if (base === "hi" || base === "mr" || base === "ne") return ["deva", "devanagari"];
+        // Most remaining presentation locales use Latin script. Locale metadata
+        // still wins before this fallback.
+        return ["latin", "latn"];
+    }
+
+    function fontSupportsLanguage(font, language) {
+        var target = normalizedFontToken(language);
+        var targetBase = target.split("-")[0];
+        var locales = stringList(font && font.locales).map(normalizedFontToken);
+        if (locales.some(function (locale) {
+            return locale === "*" || locale === target ||
+                (target !== targetBase && locale === targetBase);
+        })) return true;
+
+        var supportedScripts = stringList(font && font.scripts).map(normalizedFontToken);
+        var wantedScripts = fontScriptTokens(language);
+        if (supportedScripts.some(function (script) {
+            return wantedScripts.indexOf(script) >= 0;
+        })) return true;
+
+        // A catalog entry without language metadata remains usable. Once either
+        // metadata field is present, filtering follows it.
+        return !locales.length && !supportedScripts.length;
+    }
+
+    function fontCatalogEntries(field) {
+        var fonts = (CAT && Array.isArray(CAT.fonts)) ? CAT.fonts : [];
+        var language = field === "english" ? "en" : recommendationLanguage();
+        if (field === "primary" && language === "und") {
+            return fonts.filter(function (font) { return font && font.id; });
+        }
+        var matching = fonts.filter(function (font) {
+            return font && font.id && fontSupportsLanguage(font, language);
+        });
+        return matching;
+    }
+
+    function findFontCatalogEntry(id) {
+        var fonts = (CAT && Array.isArray(CAT.fonts)) ? CAT.fonts : [];
+        var target = String(id || "").trim().toLowerCase();
+        for (var i = 0; i < fonts.length; i += 1) {
+            if (String(fonts[i].id || "").trim().toLowerCase() === target) return fonts[i];
+        }
+        return null;
+    }
+
+    function derivedFontCss(font) {
+        var primary = findFontCatalogEntry(font && font.primary);
+        return String((primary && primary.css) || "sans-serif").trim() ||
+            "sans-serif";
+    }
+
+    function normalizedFontRole(font, samples) {
+        font = (font && typeof font === "object") ? Object.assign({}, font) : {};
+        samples = samples || {};
+        var primary = font.primary;
+        var english = font.english;
+        if (isEnglishProject()) {
+            primary = primary || font.latin || font.cjk || "";
+            english = "";
+        } else {
+            primary = primary || font.cjk || "";
+            english = english || font.latin || "";
+        }
+        font.primary = primary;
+        if (isEnglishProject()) delete font.english;
+        else font.english = english;
+        font.sample_primary = font.sample_primary ||
+            (isEnglishProject() ? font.sample_latin : font.sample_cjk) ||
+            samples.primary || "";
+        if (isEnglishProject()) {
+            delete font.sample_english;
+        } else {
+            font.sample_english = font.sample_english || font.sample_latin ||
+                samples.english || "";
+        }
+        delete font.cjk;
+        delete font.latin;
+        delete font.sample_cjk;
+        delete font.sample_latin;
+        if (!String(font.css || "").trim()) font.css = derivedFontCss(font);
+        return font;
+    }
+
     function normTypography(c) {
         c = c || {};
-        if (c.heading && typeof c.heading === "object" && c.body && typeof c.body === "object") {
-            return Object.assign({}, c, {
-                body_size: typographyBodySize(c),
-                heading: Object.assign({}, c.heading, {
-                    sample_cjk: c.heading.sample_cjk || c.sample_heading || "",
-                    sample_latin: c.heading.sample_latin || c.sample_heading_latin || ""
-                }),
-                body: Object.assign({}, c.body, {
-                    sample_cjk: c.body.sample_cjk || c.sample_body || "",
-                    sample_latin: c.body.sample_latin || c.sample_body_latin || ""
-                })
-            });
-        }
-        return {
-            name: c.name || "",
-            note: c.note || "",
-            custom: c.custom || "",
-            body_size: typographyBodySize(c),
-            heading: {
-                cjk: c.heading || "",
-                latin: c.heading_latin || "",
-                css: c.heading_css || "",
-                sample_cjk: c.sample_heading || "",
-                sample_latin: c.sample_heading_latin || ""
-            },
-            body: {
-                cjk: c.body || "",
-                latin: c.body_latin || "",
-                css: c.body_css || "",
-                sample_cjk: c.sample_body || "",
-                sample_latin: c.sample_body_latin || ""
-            }
+        var normalized = Object.assign({}, c);
+        var objectShape = c.heading && typeof c.heading === "object" &&
+            c.body && typeof c.body === "object";
+        var heading = objectShape ? c.heading : {
+            primary: isEnglishProject() ? (c.heading_latin || c.heading || "") : (c.heading || ""),
+            english: isEnglishProject() ? "" : (c.heading_latin || ""),
+            css: c.heading_css || ""
         };
+        var body = objectShape ? c.body : {
+            primary: isEnglishProject() ? (c.body_latin || c.body || "") : (c.body || ""),
+            english: isEnglishProject() ? "" : (c.body_latin || ""),
+            css: c.body_css || ""
+        };
+        normalized.name = c.name || "";
+        normalized.note = c.note || "";
+        normalized.custom = c.custom || "";
+        normalized.body_size = typographyBodySize(c);
+        normalized.heading = normalizedFontRole(heading, {
+            primary: isEnglishProject()
+                ? (c.sample_heading_latin || c.sample_heading || "")
+                : (c.sample_heading || ""),
+            english: c.sample_heading_latin || ""
+        });
+        normalized.body = normalizedFontRole(body, {
+            primary: isEnglishProject()
+                ? (c.sample_body_latin || c.sample_body || "")
+                : (c.sample_body || ""),
+            english: c.sample_body_latin || ""
+        });
+        delete normalized.heading_latin;
+        delete normalized.body_latin;
+        delete normalized.heading_css;
+        delete normalized.body_css;
+        delete normalized.sample_heading;
+        delete normalized.sample_heading_latin;
+        delete normalized.sample_body;
+        delete normalized.sample_body_latin;
+        return normalized;
     }
 
     function typographyBodySize(c) {
@@ -910,133 +1435,612 @@
         return value == null ? "" : String(value).replace(/px$/i, "");
     }
 
-    function imageStrategySpec() {
-        return (REC && REC.image_strategy) ||
-            (REC && REC.images && REC.images.strategy) ||
-            (REC && REC.images && REC.images.ai_strategy) ||
+    function designDirectionSpec() {
+        return (REC && REC.design_directions) ||
+            (REC && REC.design && REC.design.directions) ||
             {};
     }
 
-    function imageStrategyCandidates() {
-        var spec = imageStrategySpec();
+    function designDirectionCandidates() {
+        var spec = designDirectionSpec();
         return spec.candidates || spec.options || [];
     }
 
-    function imageStrategyRecommendationCandidates() {
-        return imageStrategyCandidates().filter(function (candidate) {
-            return candidate && candidate.rendering !== "custom" && candidate.palette !== "custom";
-        }).slice(0, 3);
+    function selectedDesignDirectionIndex() {
+        var candidates = designDirectionCandidates();
+        if (!candidates.length) return "unrestricted";
+        if (designDirectionSpec().selected === "unrestricted") return "unrestricted";
+        var selected = Number(designDirectionSpec().selected);
+        if (!isFinite(selected) || selected < 0) selected = 0;
+        return Math.min(Math.floor(selected), Math.max(candidates.length - 1, 0));
     }
 
-    function usesCustomImagePlanValue(value) {
-        var ids = (CAT.image_usage || []).map(function (item) { return item.id; });
-        if (Array.isArray(value)) return false;
-        return value && ids.indexOf(value) === -1;
+    function directionBehavior(candidate, field) {
+        return String(localized(candidate, field + "_behavior") ||
+            (candidate && candidate[field + "_behavior"]) || "");
     }
 
-    function customImagePlanHasAiSignal() {
-        return imageStrategyRecommendationCandidates().length > 0 || !!recId("image_ai_path");
+    function componentCandidates(key) {
+        var spec = REC[key] || {};
+        var direct = spec.candidates || spec.options;
+        if (!Array.isArray(direct)) direct = [];
+        if (direct.length) return direct;
+        return designDirectionCandidates().map(function (candidate) {
+            return candidate && candidate[key];
+        }).filter(Boolean);
     }
 
-    function needsGeneratedImagesForUsage(value) {
-        if (Array.isArray(value)) return value.indexOf("ai") >= 0;
-        return value === "ai" || (usesCustomImagePlanValue(value) && customImagePlanHasAiSignal());
+    function normalizedImageStrategy(candidate) {
+        candidate = candidate || {};
+        var out = {
+            name: localized(candidate, "name") || candidate.name || "",
+            rendering: candidate.rendering || "",
+            visual: localized(candidate, "visual") || "",
+            mood: localized(candidate, "mood") || ""
+        };
+        var behavior = localized(candidate, "behavior") || candidate.behavior || candidate.custom || "";
+        if (behavior) out.behavior = behavior;
+        return out;
     }
 
-    function selectedImageUsageIds(value) {
-        var validIds = (CAT.image_usage || []).map(function (item) { return item.id; });
-        return normalizeRecIds("image_usage", value).filter(function (id) {
-            return validIds.indexOf(id) >= 0;
+    function visualFieldLocked(field) {
+        return recommendationFieldLocked(field) ||
+            ((field === "mode" || field === "visual_style") && recommendationFieldLocked(field + "_behavior"));
+    }
+
+    function visualFieldFree(field) {
+        return ACTIVE_DIRECTION === "unrestricted" && !visualFieldLocked(field) && !VISUAL_EDITS.has(field);
+    }
+
+    function restoreVisualLocks(target) {
+        VISUAL_FIELDS.concat(["mode_behavior", "visual_style_behavior"]).forEach(function (field) {
+            if (recommendationFieldLocked(field)) {
+                target[field] = JSON.parse(JSON.stringify(REC[field].value));
+            }
         });
     }
 
-    function imageUsageNotesRecommendation(rawUsage) {
-        var notes = (REC && REC.image_notes && REC.image_notes.value) ||
-            (REC && REC.image_notes) ||
-            (REC && REC.images && REC.images.notes) ||
-            "";
-        if (!notes && usesCustomImagePlanValue(rawUsage)) notes = rawUsage;
-        return typeof notes === "string" ? notes : "";
+    // ---- Stage 1 ----------------------------------------------------------
+    var CONTRACT_FIELDS = [
+        "audience", "communication_intent", "audience_outcome", "core_message",
+        "delivery_context", "artifact_afterlife", "content_divergence", "reference_doc"
+    ];
+
+    function initStage1State() {
+        STATE.primary_language = recommendationLanguage();
+        if (STATE.primary_language === "und") STATE.primary_language = "";
+        var canvas = recValue("canvas");
+        STATE.canvas = canvas == null ? "ppt169" : canvas;
+        CONTRACT_FIELDS.forEach(function (key) {
+            STATE[key] = (REC[key] && REC[key].value) || "";
+        });
     }
 
-    function defaultImageUsageId() {
-        return firstId(CAT.image_usage);
-    }
-
-    function imageStrategySelectedIndex() {
-        var spec = imageStrategySpec();
-        var idx = spec.selected || 0;
-        return Math.min(idx, Math.max(imageStrategyRecommendationCandidates().length - 1, 0));
-    }
-
-    // ---- section renderers ----------------------------------------------
     function renderCanvas(host) {
-        var sec = section(1, "sec_canvas");
-        enumField(sec, CAT.canvas, recOrFirst("canvas", CAT.canvas),
-            function () { return STATE.canvas; },
-            function (v) {
-                STATE.canvas = v;
-                if (!STATE.typography) STATE.typography = { name: "", heading: {}, body: {} };
-                // Canvas changes dimensions only — never silently rewrite font sizes
-                // the user can see / edit. The size hint re-renders with the new
-                // canvas; a default body is filled only when none is set yet.
-                if (!STATE.typography.body_size) {
-                    STATE.typography.body_size = defaultBodySizeForCanvas(v, STATE.delivery_purpose);
-                }
-                renderAll();
-            }, { allowCustom: true });
-        host.appendChild(sec);
+        var sec = section(host, "sec_canvas");
+        var grid = el("div", "contract-grid");
+        var field = el("label", "input-field");
+        field.appendChild(el("span", "subfield-label", t("canvas")));
+        var select = el("select", "text-input");
+        select.name = "canvas";
+        select.disabled = recommendationFieldLocked("canvas");
+        var options = [{id: "", label: unrestrictedLabel()}].concat(CAT.canvas,
+            [{id: "custom", label: t("custom_canvas")}]);
+        options.forEach(function (item) {
+            var label = optionLabel(item) + (item.dim ? " · " + item.dim : "");
+            var option = el("option", "", label);
+            option.value = item.id;
+            select.appendChild(option);
+        });
+        select.value = options.some(function (item) {
+            return item.id === STATE.canvas;
+        }) ? STATE.canvas : "custom";
+        field.appendChild(select);
+        var custom = el("input", "text-input");
+        custom.readOnly = select.disabled;
+        custom.placeholder = "1280 × 720";
+        custom.setAttribute("aria-label", t("custom_canvas"));
+        custom.hidden = select.value !== "custom";
+        custom.value = custom.hidden ? "" : STATE.canvas;
+        custom.addEventListener("input", function () { STATE.canvas = custom.value; });
+        select.addEventListener("change", function () {
+            custom.hidden = select.value !== "custom";
+            STATE.canvas = custom.hidden ? select.value : custom.value;
+            if (!custom.hidden) custom.focus();
+        });
+        field.appendChild(custom);
+        grid.appendChild(field);
+        inputField(grid, "primary_language", "primary_language", "zh-CN / en-US / ja-JP");
+        sec.appendChild(grid);
+    }
+
+    function renderCommunication(host) {
+        var sec = section(host, "sec_communication");
+        var grid = el("div", "contract-grid");
+        inputField(grid, "audience", "sec_audience", "placeholder_audience", 2);
+        inputField(grid, "communication_intent", "communication_intent", "placeholder_communication_intent", 2);
+        inputField(grid, "audience_outcome", "audience_outcome", "placeholder_audience_outcome", 2);
+        inputField(grid, "core_message", "core_message", "placeholder_core_message", 2);
+        inputField(grid, "delivery_context", "delivery_context", "placeholder_delivery_context", 2);
+        inputField(grid, "artifact_afterlife", "artifact_afterlife", "placeholder_artifact_afterlife", 2);
+        sec.appendChild(grid);
+        inputField(sec, "content_divergence", "sub_divergence", "placeholder_divergence", 2);
+        if (recommendationFieldLocked("content_divergence")) {
+            sec.appendChild(el("div", "toggle-desc", t("content_divergence_locked_hint")));
+        }
+    }
+
+    // ---- Stage 2 common constraints --------------------------------------
+    function unrestrictedLabel() {
+        return optionLabel(CAT.design_direction_mode[0]);
     }
 
     function renderPages(host) {
-        var sec = section(2, "sec_pages");
-        textField(sec, function () { return STATE.page_count; },
-            function (v) { STATE.page_count = v; }, "placeholder_pages", true);
-        host.appendChild(sec);
-    }
-
-    function renderAudience(host) {
-        var sec = section(3, "sec_audience");
-        textField(sec, function () { return STATE.audience; },
-            function (v) { STATE.audience = v; }, "placeholder_audience", false);
-        // Material divergence — a distinct, free-text sub-question inside §c, shown
-        // right under the audience box: the user states in their own words how
-        // closely to follow the source vs. how freely to reshape it. Free prose, not
-        // fixed options; no page-count coupling, no source-signal recommendation.
-        var subDiv = el("div", "subfield");
-        subDiv.appendChild(el("div", "subfield-label", t("sub_divergence")));
-        textField(subDiv, function () { return STATE.content_divergence; },
-            function (v) { STATE.content_divergence = v; }, "placeholder_divergence", false);
-        sec.appendChild(subDiv);
-        // Delivery purpose (PPT only) lives in the §c key-information confirmation,
-        // beside audience — it is part of "who / how this deck is consumed". It is a
-        // Stage-1 anchor: its value sets the body size (one fixed value per purpose), page
-        // density, and the re-derived Stage-2 page-count recommendation. Non-PPT
-        // canvases scale the body by canvas height instead, so the axis does not apply.
-        if (isPptCanvas(STATE.canvas)) {
-            var purposeField = el("div", "subfield");
-            purposeField.appendChild(el("div", "subfield-label", t("delivery_purpose")));
-            enumField(purposeField, CAT.delivery_purpose,
-                recOrFirst("delivery_purpose", CAT.delivery_purpose),
-                function () { return STATE.delivery_purpose; },
-                function (v) { STATE.delivery_purpose = v; });
-            sec.appendChild(purposeField);
+        var body = setting(host, "page_count", "sec_pages");
+        var locked = recommendationFieldLocked("page_count");
+        var count = suggestion("page_count");
+        function paint() {
+            var free = STATE.page_count === "unrestricted";
+            body.innerHTML = "";
+            choices(body, CAT.page_count, free ? "unrestricted" : "specified", function (id) {
+                if (free === (id === "unrestricted")) return;
+                STATE.page_count = free ? "" : "unrestricted";
+                paint();
+                if (free) body.querySelector("input").focus();
+            }, locked);
+            if (!free) {
+                var input = inputField(body, "page_count", null, "placeholder_pages");
+                input.setAttribute("aria-label", t("sec_pages"));
+            }
+            if (count) {
+                var label = t("suggested_pages").replace("{count}", String(count).replace("-", "–"));
+                suggestionHint(body, label, function () {
+                    STATE.page_count = String(count);
+                    paint();
+                    body.querySelector("input").focus();
+                });
+            }
         }
-        host.appendChild(sec);
+        paint();
     }
 
-    function renderStyle(host) {
-        var sec = section(4, "sec_style");
-        sec.appendChild(el("div", "subfield-label", t("sub_mode")));
-        enumField(sec, CAT.modes, recOrFirst("mode", CAT.modes),
-            function () { return STATE.mode; }, function (v) { STATE.mode = v; }, { allowCustom: true });
-        var sub2 = el("div", "subfield");
-        sub2.appendChild(el("div", "subfield-label", t("sub_visual")));
-        enumField(sub2, CAT.visual_styles, recOrFirst("visual_style", CAT.visual_styles),
-            function () { return STATE.visual_style; }, function (v) { STATE.visual_style = v; refreshDirectionPreview(); },
-            { allowCustom: true, spectrum: REC && REC.visual_style_spectrum });
-        sec.appendChild(sub2);
-        host.appendChild(sec);
+    function exclusiveSource(id) {
+        return id === "none" || id === "unrestricted";
+    }
+
+    function renderImages(host) {
+        var body = setting(host, "image_usage", "sec_images");
+        var sources = suggestion("image_usage");
+        function paint() {
+            body.innerHTML = "";
+            var current = STATE.image_usage;
+            var chips = choices(body, CAT.image_usage, current, function (id) {
+                var next = current.filter(function (item) { return !exclusiveSource(item) && item !== id; });
+                if (exclusiveSource(id)) next = [id];
+                else if (!current.includes(id)) next.push(id);
+                STATE.image_usage = next.length ? next : ["unrestricted"];
+                renderAll();
+            }, recommendationFieldLocked("image_usage"));
+            if (sources && sources.length) {
+                var labels = sources.map(function (id) {
+                    return optionLabel(CAT.image_usage.find(function (item) { return item.id === id; }));
+                });
+                suggestionHint(chips, t("suggested") + " · " + labels.join(" + "), function () {
+                    STATE.image_usage = sources.slice();
+                    renderAll();
+                });
+            }
+            if (current.includes("none")) return;
+            var ai = current.includes("ai");
+            var path = ai || current.includes("unrestricted");
+            var advanced = drawer(body, "image_options", path ? "image_settings" : "image_usage_notes",
+                ai || !!STATE.image_notes || (path && STATE.image_ai_path !== "auto"));
+            if (path) {
+                advanced.appendChild(el("div", "subfield-label", t("image_ai_path")));
+                selectField(advanced, "image_ai_path", CAT.image_ai_path);
+            }
+            inputField(advanced, "image_notes", "image_usage_notes", "image_usage_notes_placeholder", 2);
+        }
+        paint();
+    }
+
+    function renderCommon(host) {
+        var sec = section(host, "sec_common");
+        if (STATE.reference_doc) {
+            var badge = el("div", "reference-badge", t("reference_linked"));
+            badge.appendChild(el("code", "", STATE.reference_doc));
+            sec.appendChild(badge);
+        }
+        inputField(sec, "custom_requirements", "custom_requirements", "requirements_placeholder", 3);
+        if (REC.template_application) {
+            inputField(sec, "template_application", "sec_template_application", "placeholder_template_application", 3);
+        }
+        renderPages(sec);
+        renderImages(sec);
+        selectField(setting(sec, "delivery_purpose"), "delivery_purpose", CAT.delivery_purpose, function () {
+            if (STATE.typography) syncUnpinnedTypographySizes(true);
+        });
+    }
+
+    // ---- Optional visual controls ----------------------------------------
+    // An open editor has no effect on a receipt until it contains a choice.
+    function resetField(field) {
+        if (visualFieldLocked(field)) return;
+        VISUAL_EDITS.delete(field);
+        delete STATE[field];
+        if (field === "mode" || field === "visual_style") delete STATE[field + "_behavior"];
+        if (field === "typography") {
+            resetTypographySizeOverrides();
+            refreshSizeInputs = function () {};
+        }
+    }
+
+    function applyDesignDirection(index) {
+        ACTIVE_DIRECTION = index;
+        EDITORS.clear();
+        PRESET_FILTERS = {};
+        VISUAL_FIELDS.forEach(resetField);
+        var candidate = designDirectionCandidates()[index];
+        if (candidate) {
+            STATE.color = { name: localized(candidate.color, "name"), palette: normPalette(candidate.color) };
+            STATE.typography = normTypography(candidate.typography);
+            STATE.typography.sizes = Object.assign({}, STATE.typography.sizes);
+            STATE.icons = normalizeRecId("icons", candidate.icons);
+            STATE.mode = candidate.mode;
+            STATE.mode_behavior = directionBehavior(candidate, "mode");
+            STATE.visual_style = candidate.visual_style;
+            STATE.visual_style_behavior = directionBehavior(candidate, "visual_style");
+            STATE.image_strategy = normalizedImageStrategy(candidate.image_strategy);
+            syncUnpinnedTypographySizes(false);
+            ["color", "typography", "icons"].forEach(function (key) { EDITORS.add(key); });
+        }
+        restoreVisualLocks(STATE);
+    }
+
+    function renderDesignDirections(host) {
+        var row = setting(host, "design_directions", "sec_design_directions");
+        var locked = recommendationFieldLocked("design_directions");
+        var candidates = designDirectionCandidates();
+        var grid = el("div", "color-grid");
+        function card(index, title, candidate) {
+            var active = ACTIVE_DIRECTION === index;
+            var button = el("button", "design-direction-card" + (active ? " selected" : ""), title);
+            button.type = "button";
+            button.disabled = locked && !active;
+            button.setAttribute("aria-pressed", String(active));
+            if (candidate) {
+                button.appendChild(colorStrip(normPalette(candidate.color)));
+                button.appendChild(el("span", "color-note",
+                    localized(candidate, "note") || directionBehavior(candidate, "visual_style")));
+            }
+            button.addEventListener("click", function () {
+                if (active) return;
+                applyDesignDirection(index);
+                renderAll();
+            });
+            grid.appendChild(button);
+        }
+        card("unrestricted", unrestrictedLabel());
+        candidates.forEach(function (candidate, index) {
+            card(index, localized(candidate, "name"), candidate);
+        });
+        row.appendChild(grid);
+        if (ACTIVE_DIRECTION !== "unrestricted") {
+            var reset = el("button", "direction-reset-button", t("direction_restore"));
+            reset.type = "button";
+            reset.addEventListener("click", function () {
+                applyDesignDirection(ACTIVE_DIRECTION);
+                renderAll();
+            });
+            row.appendChild(reset);
+        }
+    }
+
+    function releaseVisualField(key) {
+        // Releasing one field of a legacy direction keeps the other five choices.
+        if (ACTIVE_DIRECTION !== "unrestricted") {
+            ACTIVE_DIRECTION = "unrestricted";
+            VISUAL_FIELDS.forEach(function (field) { VISUAL_EDITS.add(field); });
+        }
+        EDITORS.delete(key);
+        delete PRESET_FILTERS[key];
+        resetField(key);
+    }
+
+    function selectedPreset(key) {
+        return key === "image_strategy" ? (STATE[key] || {}).rendering : STATE[key];
+    }
+
+    function choosePreset(key, id, candidate) {
+        resetField(key);
+        VISUAL_EDITS.add(key);
+        if (key === "image_strategy") {
+            STATE[key] = candidate ? normalizedImageStrategy(candidate.image_strategy) : { rendering: id };
+        } else {
+            STATE[key] = id;
+            if (id === "custom") STATE[key + "_behavior"] = directionBehavior(candidate, key);
+        }
+    }
+
+    function renderCustomStyle(host, key, label, locked) {
+        var image = key === "image_strategy";
+        var input = el("textarea", "text-input");
+        input.rows = 2;
+        input.name = image ? key : key + "_behavior";
+        input.dir = "auto";
+        input.setAttribute("aria-label", t(label) + " · " + t("preset_custom"));
+        input.placeholder = t(image ? "image_strategy_custom_placeholder" : key + "_behavior_placeholder");
+        input.readOnly = locked;
+        input.value = image ? (STATE[key].behavior || STATE[key].custom || "") : (STATE[input.name] || "");
+        input.addEventListener("input", function () {
+            clearStatus();
+            if (image) STATE[key] = {rendering: "custom", behavior: input.value};
+            else STATE[input.name] = input.value;
+        });
+        host.appendChild(input);
+        return input;
+    }
+
+    function imageStyleNote() {
+        if (STATE.image_usage.includes("none")) return t("rendering_disabled");
+        if (STATE.image_usage.includes("unrestricted")) return t("rendering_optional");
+        return STATE.image_usage.includes("ai") ? "" : t("rendering_inactive");
+    }
+
+    function visualSummary(key, presets) {
+        var value = STATE[key];
+        if (key === "color") return value.name === "custom" ? t("preset_custom") : value.name;
+        if (key === "typography") {
+            var fonts = new Set([value.heading.primary, value.body.primary]);
+            return Array.from(fonts).join(" · ");
+        }
+        var id = selectedPreset(key);
+        if (id === "custom") return "";
+        var match = (presets || CAT.icons).find(function (item) { return item.id === id; });
+        return match ? optionLabel(match) : id;
+    }
+
+    function visualEditor(host, key, title, render, groups) {
+        var panel = el("div", "visual-panel");
+        host.appendChild(panel);
+        var presets = groups && groups.flatMap(function (group) { return group.items; });
+        var locked = visualFieldLocked(key) ||
+            (ACTIVE_DIRECTION !== "unrestricted" && recommendationFieldLocked("design_directions"));
+        var disabled = key === "image_strategy" && STATE.image_usage.includes("none");
+        var options = [
+            {id: "unrestricted", label: unrestrictedLabel()},
+            {id: "browse", label: presets ? t("browse_presets").replace("{count}", presets.length) : t("browse")}
+        ];
+        if (presets) options.push({id: "custom", label: t("preset_custom")});
+
+        function paint(focus) {
+            panel.innerHTML = "";
+            var row = setting(panel, key, title);
+            var open = !disabled && (EDITORS.has(key) || (locked && !presets));
+            var current = presets && selectedPreset(key);
+            var controls = choices(row, options, null, function (id) {
+                if (id === "unrestricted") {
+                    var wasDirection = ACTIVE_DIRECTION !== "unrestricted";
+                    releaseVisualField(key);
+                    if (wasDirection) return renderAll();
+                } else if (id === "custom") {
+                    if (current !== id) choosePreset(key, id);
+                    EDITORS.delete(key);
+                } else if (open) EDITORS.delete(key);
+                else EDITORS.add(key);
+                paint(id);
+            }, locked);
+            var clear = controls.children[0], browse = controls.children[1], custom = controls.children[2];
+            browse.setAttribute("aria-expanded", String(open));
+            browse.removeAttribute("aria-pressed");
+            if (disabled) {
+                browse.disabled = custom.disabled = true;
+                clear.disabled = locked || visualFieldFree(key);
+            }
+            var summary = el("span", "visual-choice");
+            controls.appendChild(summary);
+            function refresh() {
+                var free = visualFieldFree(key);
+                markSelected(clear, free);
+                if (custom) markSelected(custom, current === "custom");
+                summary.textContent = free ? "" : visualSummary(key, presets);
+            }
+            if (locked) row.appendChild(el("span", "lock-note", t("profile_locked")));
+            var note = key === "image_strategy" && imageStyleNote();
+            if (note) row.appendChild(el("span", "toggle-desc", note));
+            var input;
+            if (current === "custom") input = renderCustomStyle(row, key, title, locked || disabled);
+            if (open) {
+                var body = el("div", "visual-editor");
+                body.dataset.field = key;
+                body.inert = locked;
+                body.id = "picker-" + key;
+                body.setAttribute("role", "group");
+                body.setAttribute("aria-labelledby", "label-" + key);
+                browse.setAttribute("aria-controls", body.id);
+                if (presets) {
+                    renderPresets(body, key, groups, function (id, candidate) {
+                        choosePreset(key, id, candidate);
+                        EDITORS.delete(key);
+                        paint("browse");
+                    });
+                } else render(body, refresh);
+                panel.appendChild(body);
+            }
+            refresh();
+            if (focus === "custom") input.focus();
+            else if (focus) (focus === "browse" ? browse : clear).focus();
+        }
+        paint();
+    }
+
+    function renderVisual(host) {
+        var sec = section(host, "sec_visual");
+        if (designDirectionCandidates().length) renderDesignDirections(sec);
+        visualEditor(sec, "color", "sec_color", renderColor);
+        visualEditor(sec, "typography", "sec_type", renderTypography);
+        visualEditor(sec, "icons", "sec_icons", renderIcons);
+        visualEditor(sec, "visual_style", "sub_visual", null, CAT.visual_styles);
+        visualEditor(sec, "image_strategy", "image_strategy", null, CAT.image_renderings);
+        visualEditor(sec, "mode", "sec_narrative", null, [{items: CAT.modes}]);
+    }
+
+    var iconPreviews;
+    function renderIcons(host, refresh) {
+        if (!iconPreviews) {
+            iconPreviews = fetchJson("/api/icon-previews", "icon previews").catch(function () {
+                iconPreviews = null;  // Keep text choices available and retry on the next open.
+                return {};
+            });
+        }
+        var grid = choices(host, CAT.icons, STATE.icons, function (id) {
+            STATE.icons = id;
+            VISUAL_EDITS.add("icons");
+            markChoice(grid, id);
+            refresh();
+        });
+        grid.classList.add("icon-grid");
+        badgeChoices(grid, "icons");
+        iconPreviews.then(function (samples) {
+            CAT.icons.forEach(function (item, index) {
+                var preview = el("span", "icon-samples", item.id === "emoji" ? "🏠 📈 👥 💡" : "");
+                preview.setAttribute("aria-hidden", "true");
+                (samples[item.id] || []).forEach(function (sample) {
+                    var icon = el("img");
+                    icon.alt = "";
+                    icon.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(sample.svg);
+                    preview.appendChild(icon);
+                });
+                if (item.id !== "none") grid.children[index].appendChild(preview);
+            });
+        });
+    }
+
+    function showPresetPreview(item) {
+        var dialog = document.getElementById("preset-preview");
+        var image = document.getElementById("preset-image");
+        image.src = item.preview;
+        image.alt = optionDesc(item);
+        document.getElementById("preset-title").textContent = optionLabel(item);
+        dialog.showModal();
+    }
+
+    // Modes describe a sequence, so their shelf thumbnails sketch the structure.
+    function modeThumbnail(id) {
+        var paths = {
+            pyramid: "M71 18h18M56 33h48M41 48h78",
+            narrative: "M26 47C57 47 59 15 86 15S109 37 134 37",
+            instructional: "M26 47H62V32H98V17H134",
+            showcase: "M32 14H84V50H32ZM101 22H128M101 38H119",
+            briefing: "M36 16h2m15 0h71M36 32h2m15 0h71M36 48h2m15 0h71"
+        };
+        if (!paths[id]) return "";
+        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 64">' +
+            '<path fill="none" stroke="#665ad6" stroke-width="7" stroke-linecap="round" ' +
+            'stroke-linejoin="round" d="' + paths[id] + '"/></svg>'
+        );
+    }
+
+    function presetCard(item, key, onChoose, suggested, note) {
+        var tile = el("div", "preset-tile");
+        var selected = selectedPreset(key) === item.id;
+        var card = el("button", "preset-card" + (selected ? " selected" : ""));
+        card.type = "button";
+        card.dataset.value = item.id;
+        card.setAttribute("aria-pressed", String(selected));
+        card.addEventListener("click", function () {
+            clearStatus();
+            onChoose(item.id);
+        });
+        tile.appendChild(card);
+        if (item.preview) {
+            var zoom = el("button", "preset-zoom", "⤢");
+            zoom.type = "button";
+            zoom.title = t("preset_zoom") + " · " + optionLabel(item);
+            zoom.setAttribute("aria-label", zoom.title);
+            zoom.setAttribute("aria-haspopup", "dialog");
+            zoom.addEventListener("click", function () { showPresetPreview(item); });
+            tile.appendChild(zoom);
+            var img = el("img", "preset-thumbnail");
+            img.alt = "";
+            img.loading = "lazy";
+            img.addEventListener("error", function () { img.hidden = zoom.hidden = true; });
+            img.src = item.preview;
+            card.appendChild(img);
+        }
+        var name = el("span", "preset-name", optionLabel(item));
+        if (suggested) suggestionBadge(name);
+        card.appendChild(name);
+        card.appendChild(el("span", "preset-desc", note || optionDesc(item)));
+        return tile;
+    }
+
+    function renderPresets(host, key, groups, onChoose) {
+        var suggested = suggestedIds(key);
+        if (suggested.size) {
+            var shelf = suggestionShelf(host);
+            var catalog = groups.flatMap(function (group) { return group.items; });
+            suggested.forEach(function (note, id) {
+                var item = catalog.find(function (entry) { return entry.id === id; });
+                if (!item) return;
+                if (key === "mode") item = Object.assign({preview: modeThumbnail(id)}, item);
+                shelf.appendChild(presetCard(item, key, function () {
+                    delete PRESET_FILTERS[key];
+                    onChoose(id);
+                }, true, note));
+            });
+        }
+        var candidates = designDirectionCandidates();
+        if (candidates.length) {
+            var list = el("div", "chips");
+            candidates.forEach(function (candidate) {
+                var button = el("button", "scheme-component-card", localized(candidate, "name"));
+                button.type = "button";
+                button.title = key === "image_strategy" ? localized(candidate.image_strategy, "behavior") :
+                    directionBehavior(candidate, key);
+                button.addEventListener("click", function () {
+                    clearStatus();
+                    onChoose("custom", candidate);
+                });
+                list.appendChild(button);
+            });
+            host.appendChild(list);
+        }
+        var grid = el("div", key === "mode" ? "mode-list" : "preset-grid");
+        function paint() {
+            grid.innerHTML = "";
+            groups.forEach(function (group) {
+                if (PRESET_FILTERS[key] && PRESET_FILTERS[key] !== group.group) return;
+                group.items.forEach(function (item) {
+                    grid.appendChild(presetCard(item, key, onChoose, suggested.has(item.id)));
+                });
+            });
+        }
+        if (groups.length > 1) {
+            var filters = [{id: "", label: t("preset_all")}].concat(groups.map(function (group) {
+                return {id: group.group, label: localized(group, "group")};
+            }));
+            var tabs = choices(host, filters, PRESET_FILTERS[key] || "", function (id) {
+                PRESET_FILTERS[key] = id;
+                markChoice(tabs, id);
+                paint();
+            });
+            tabs.classList.add("preset-filters");
+            tabs.addEventListener("keydown", function (event) {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                var buttons = Array.from(tabs.children);
+                var index = buttons.indexOf(event.target);
+                if (index < 0) return;
+                event.preventDefault();
+                var delta = event.key === "ArrowLeft" ? -1 : 1;
+                var next = buttons[(index + delta + buttons.length) % buttons.length];
+                next.focus();
+                next.click();
+            });
+        }
+        host.appendChild(grid);
+        paint();
     }
 
     var PALETTE_ROLES = [
@@ -1053,100 +2057,228 @@
         if (!/^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(v)) return null;
         return v.charAt(0) === "#" ? v : "#" + v;
     }
-    function hexOr(val, fallback) {
-        return normHex(val) || fallback;
+
+    function colorStrip(palette) {
+        var strip = el("span", "swatches");
+        PALETTE_ROLES.forEach(function (role) {
+            var value = normHex(palette[role]);
+            var swatch = el("span", "swatch");
+            if (value) swatch.style.backgroundColor = value;
+            swatch.title = t("role_" + role) + " " + (value || "");
+            strip.appendChild(swatch);
+        });
+        return strip;
     }
-    // Replaced when the combined color+typography preview mounts; the color and
-    // typography sections call it after every change so the preview stays live.
-    var refreshStylePreview = function () {};
-    // Replaced when the Stage-1 visual-style preview mounts.
-    var refreshDirectionPreview = function () {};
-    // Replaced when the Stage-3 generated-image preview mounts.
-    var refreshImageStrategyPreview = function () {};
-    // Replaced when the typography section mounts; the canvas section calls it so
-    // the body-size hint tracks the chosen canvas height.
-    var refreshBodySizeHint = function () {};
-    // Replaced when the typography section mounts; body-size / delivery changes
-    // call it so the per-role size overrides the user hasn't pinned re-derive.
+
+    function renderColor(host, refresh) {
+        var candidates = componentCandidates("color");
+        var suggestions = suggestion("color") || [];
+        var cards = [];
+        var grid = el("div", "color-grid");
+        var preview = el("div", "palette-preview");
+        var row = el("div", "hex-row");
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-label", t("hex_override"));
+        var inputs = {};
+        var description = el("textarea", "text-input custom-color-input");
+        description.rows = 2;
+        description.name = "color_description";
+        description.placeholder = t("custom_color_placeholder");
+        description.setAttribute("aria-label", t("custom_color"));
+        description.dir = "auto";
+
+        function paint() {
+            var value = STATE.color || {};
+            var palette = normPalette(value);
+            var prose = value.name === "custom" && value.custom != null;
+            description.hidden = !prose;
+            row.hidden = preview.hidden = prose;
+            preview.innerHTML = "";
+            if (!prose && PALETTE_ROLES.some(function (role) { return normHex(palette[role]); })) {
+                preview.appendChild(colorStrip(palette));
+            }
+            PALETTE_ROLES.forEach(function (role) {
+                var input = inputs[role];
+                if (input.value !== (palette[role] || "")) input.value = palette[role] || "";
+                input.setAttribute("aria-invalid", String(!!input.value && !normHex(input.value)));
+            });
+            markSelected(custom, prose);
+            cards.forEach(function (card) {
+                markSelected(card.button, !prose && PALETTE_ROLES.every(function (role) {
+                    return palette[role] === card.palette[role];
+                }));
+            });
+        }
+
+        function choose(value) {
+            STATE.color = value;
+            VISUAL_EDITS.add("color");
+            refresh();
+            clearStatus();
+            paint();
+        }
+        function addPalette(container, candidate, suggested) {
+            var button = el("button", "color-card");
+            button.type = "button";
+            var name = localized(candidate, "name") || localized(candidate, "label") || t("sec_color");
+            var palette = normPalette(candidate);
+            var title = el("span", "color-name", name);
+            if (suggested) suggestionBadge(title);
+            button.appendChild(colorStrip(palette));
+            button.appendChild(title);
+            var note = suggested && localized(candidate, "note");
+            if (note) button.appendChild(el("span", "color-note", note));
+            button.addEventListener("click", function () {
+                choose({name: name, palette: palette});
+            });
+            cards.push({button: button, palette: palette});
+            container.appendChild(button);
+        }
+        if (suggestions.length) {
+            var shelf = suggestionShelf(host);
+            suggestions.forEach(function (candidate) { addPalette(shelf, candidate, true); });
+            host.appendChild(el("h3", "palette-heading", t("general_palettes")));
+        }
+        if (!candidates.length || suggestions.length) candidates = candidates.concat(CAT.palettes);
+        candidates.forEach(function (candidate) { addPalette(grid, candidate, false); });
+        var custom = el("button", "color-card color-card-custom", t("custom_color"));
+        custom.type = "button";
+        custom.addEventListener("click", function () {
+            choose({name: "custom", custom: description.value});
+            description.focus();
+        });
+        grid.appendChild(custom);
+        description.value = (STATE.color && STATE.color.custom) || "";
+        description.addEventListener("input", function () {
+            choose({name: "custom", custom: description.value});
+        });
+        PALETTE_ROLES.forEach(function (role) {
+            var cell = el("label", "hex-cell");
+            cell.appendChild(el("span", "hex-cell-label", t("role_" + role)));
+            var line = el("span", "hex-input-line");
+            var input = el("input");
+            input.name = role;
+            input.type = "text";
+            input.placeholder = "#RRGGBB";
+            input.maxLength = 7;
+            input.addEventListener("input", function () {
+                var palette = normPalette(STATE.color);
+                palette[role] = input.value;
+                choose({name: "custom", palette: palette});
+            });
+            inputs[role] = input;
+            line.appendChild(input);
+            cell.appendChild(line);
+            row.appendChild(cell);
+        });
+        host.appendChild(grid);
+        host.appendChild(description);
+        host.appendChild(preview);
+        host.appendChild(row);
+        paint();
+    }
+
     var refreshSizeInputs = function () {};
 
-    // Per-role size slots the user can edit directly (parallel to color roles).
-    // Defaults derive from `body` via mid-band ramp ratios (strategist.md §g);
-    // values are px (the system's only unit).
+    // Derive unpinned sizes from the body baseline in px.
     var SIZE_ROLES = ["title", "subtitle", "annotation"];
     var SIZE_RATIO = { title: 1.75, subtitle: 1.35, annotation: 0.78 };
+    var TYPOGRAPHY_SIZE_OVERRIDES = {
+        body: false,
+        title: false,
+        subtitle: false,
+        annotation: false
+    };
+
+    function resetTypographySizeOverrides() {
+        Object.keys(TYPOGRAPHY_SIZE_OVERRIDES).forEach(function (role) {
+            TYPOGRAPHY_SIZE_OVERRIDES[role] = false;
+        });
+    }
+
     function deriveSize(role, bodyVal) {
         var raw = (bodyVal || 0) * (SIZE_RATIO[role] || 1);
-        // All px. On PPT, snap the recommended role size to a clean even number so
-        // the user sees conventional sizes (body 24 → title 42, subtitle 32), not
-        // ratio leftovers. Non-PPT keeps a plain integer — large px, snapping moot.
+        // PPT rounds to even pixels (body 20 → title 36, subtitle 28, annotation 16).
+        // Other canvases round to the nearest pixel.
         if (isPptCanvas(STATE.canvas)) return Math.round(raw / 2) * 2;
         return Math.round(raw);
     }
 
-    // Canvas height (viewBox user units) parsed from a catalog `dim` like
+    // Canvas dimensions (viewBox user units) parsed from a catalog `dim` like
     // "1242×1660" or from a custom canvas string containing WxH; null if unknown.
-    function canvasHeight(canvasVal) {
+    function canvasDimensions(canvasVal) {
         var dim = null;
         (CAT.canvas || []).forEach(function (o) { if (o.id === canvasVal) dim = o.dim; });
         var m = String(dim || canvasVal || "").match(/(\d{2,5})\s*[×xX*]\s*(\d{2,5})/);
-        return m ? parseInt(m[2], 10) : null;
+        return m ? { width: parseInt(m[1], 10), height: parseInt(m[2], 10) } : null;
     }
 
-    function bodySizeRatioBand(canvasVal) {
-        var dim = null;
-        (CAT.canvas || []).forEach(function (o) { if (o.id === canvasVal) dim = o.dim; });
-        var raw = String(dim || canvasVal || "");
-        var id = String(canvasVal || "").toLowerCase();
-        var isPpt = id === "ppt169" || id === "ppt43" ||
-            /1280\s*[×xX*]\s*720/.test(raw) ||
-            /1024\s*[×xX*]\s*768/.test(raw);
-        return isPpt ? { lo: 0.031, hi: 0.047 } : { lo: 0.025, hi: 0.033 };
-    }
-
-    // PPT canvases (16:9 / 4:3) take the fixed per-delivery-purpose body px;
-    // social / print canvases scale the body px by canvas height instead.
+    // PPT canvases (16:9 / 4:3) take the fixed per-reading-mode body px;
+    // other canvases use the canvas-owned effective-span rule below.
     function isPptCanvas(canvasVal) {
-        var dim = null;
-        (CAT.canvas || []).forEach(function (o) { if (o.id === canvasVal) dim = o.dim; });
-        var raw = String(dim || canvasVal || "");
         var id = String(canvasVal || "").toLowerCase();
-        return id === "ppt169" || id === "ppt43" ||
-            /1280\s*[×xX*]\s*720/.test(raw) ||
-            /1024\s*[×xX*]\s*768/.test(raw);
+        return id === "ppt169" || id === "ppt43";
     }
 
-    // Body baseline in **px** per delivery purpose (see strategist.md §g). The
-    // system is px-only — these are the SVG/execution px values, recalibrated for
-    // the 1280×720 PPT canvas. No pt layer, no conversion. `def` is the fixed
-    // recommendation; lo/hi are a sanity envelope for the out-of-range flag only.
-    function deliveryBodyPx(purposeId) {
-        if (purposeId === "text") return { lo: 18, hi: 21, def: 20 };
-        if (purposeId === "presentation") return { lo: 28, hi: 32, def: 32 };
-        return { lo: 22, hi: 25, def: 24 }; // balanced — the default
+    // Mirror references/canvas-formats.md. Unrestricted uses the balanced
+    // editor baseline. Values stay local until the user edits typography.
+    function bodySizeBandForCanvas(canvasVal, purposeId) {
+        var dims = canvasDimensions(canvasVal);
+        if (!dims || isPptCanvas(canvasVal)) {
+            if (purposeId === "text") return {low: 16, start: 18, high: 20};
+            if (purposeId === "presentation") return {low: 24, start: 26, high: 28};
+            return {low: 18, start: 20, high: 22};
+        }
+        var shortSide = Math.min(dims.width, dims.height);
+        var longSide = Math.max(dims.width, dims.height);
+        var span = Math.min(longSide, 3 * shortSide);
+        return {low: Math.round(span * 0.025), start: Math.round(span * 0.029), high: Math.round(span * 0.033)};
     }
 
     function defaultBodySizeForCanvas(canvasVal, purposeId) {
-        if (isPptCanvas(canvasVal)) return deliveryBodyPx(purposeId).def;
-        var h = canvasHeight(canvasVal);
-        if (!h) return 40;
-        var band = bodySizeRatioBand(canvasVal);
-        return Math.round(h * (band.lo + band.hi) / 2);
+        return bodySizeBandForCanvas(canvasVal, purposeId).start;
+    }
+
+    // Resolve the only deterministic same-stage size dependency locally. The
+    // backend authors Stage 2 once; changing reading mode or body size updates
+    // only unpinned values already visible in this page.
+    function syncUnpinnedTypographySizes(resetBodyFromReadingMode) {
+        if (recommendationFieldLocked("typography")) return refreshSizeInputs();
+        if (!STATE.typography) STATE.typography = { name: "", heading: {}, body: {} };
+        if (!STATE.typography.sizes) STATE.typography.sizes = {};
+        if (resetBodyFromReadingMode && !TYPOGRAPHY_SIZE_OVERRIDES.body) {
+            STATE.typography.body_size = defaultBodySizeForCanvas(
+                STATE.canvas, STATE.delivery_purpose
+            );
+        }
+        var body = parseFloat(STATE.typography.body_size);
+        if (!isFinite(body)) {
+            body = defaultBodySizeForCanvas(STATE.canvas, STATE.delivery_purpose);
+        }
+        SIZE_ROLES.forEach(function (role) {
+            if (!TYPOGRAPHY_SIZE_OVERRIDES[role]) {
+                STATE.typography.sizes[role] = deriveSize(role, body);
+            }
+        });
+        refreshSizeInputs();
     }
 
     function roundSize(value) {
         return Math.round(value * 100) / 100;
     }
 
+    function formatPtFromPx(value) {
+        var px = parseFloat(value);
+        if (!isFinite(px)) return "";
+        var pt = Math.round(px * 0.75 * 10) / 10;
+        return pt % 1 === 0 ? String(Math.round(pt)) : String(pt);
+    }
+
     function normalizeTypographyForSubmit(payload) {
         if (!payload.typography || typeof payload.typography !== "object") return;
-        var typ = payload.typography;
+        var typ = normTypography(payload.typography);
+        payload.typography = typ;
         var body = parseFloat(typ.body_size);
-        if (!isFinite(body)) {
-            // Cleared / invalid body field — fall back so role sizes never submit
-            // against an empty anchor.
-            body = defaultBodySizeForCanvas(payload.canvas, payload.delivery_purpose);
-        }
         // px is the only unit — round and submit as-is. No pt conversion, no
         // body_size_pt / sizes_pt provenance (the system never carries pt).
         typ.body_size = roundSize(body);
@@ -1157,805 +2289,389 @@
                 if (isFinite(raw)) typ.sizes[role] = roundSize(raw);
             });
         }
-        // delivery_purpose is PPT-only; drop it on non-PPT canvases where it has
-        // no meaning and was never shown.
-        if (!isPptCanvas(payload.canvas)) delete payload.delivery_purpose;
+        if (typographyFamiliesComplete(typ)) delete typ.custom;
     }
 
-    function renderColor(host) {
-        var cands = (REC.color && REC.color.candidates) || [];
-        var sec = section(5, "sec_color");
-        var grid = el("div", "color-grid");
-        var hexInputs = {};
-        var hexSwatches = {};
-        var cardSwatchRefs = [];   // idx -> {role: swatchEl}, for live override feedback
-        var selectedIdx = -1;
-
-        function paintSwatch(elem, val) {
-            var n = normHex(val);
-            elem.style.background = n || "transparent";
-            elem.classList.toggle("hex-swatch-empty", !n);
-        }
-        function applyHexInputs(pal) {
-            PALETTE_ROLES.forEach(function (role) {
-                if (hexInputs[role]) hexInputs[role].value = pal[role] || "";
-                if (hexSwatches[role]) paintSwatch(hexSwatches[role], pal[role]);
+    function typographyFamiliesComplete(typography) {
+        typography = normTypography(typography || {});
+        return ["heading", "body"].every(function (role) {
+            var font = typography[role] || {};
+            var fields = isEnglishProject() ? ["primary", "css"] :
+                ["primary", "english", "css"];
+            return fields.every(function (field) {
+                return !!String(font[field] || "").trim();
             });
-        }
-        var customInput = el("textarea", "text-input custom-color-input");
-        customInput.rows = 2;
-        customInput.placeholder = t("custom_color_placeholder");
-        customInput.style.display = "none";
-
-        function selectCard(idx) {
-            var c = cands[idx] || {};
-            selectedIdx = idx;
-            STATE.color = { name: c.name || "", palette: Object.assign({}, normPalette(c)) };
-            grid.querySelectorAll(".color-card").forEach(function (card, i) { card.classList.toggle("selected", i === idx); });
-            customInput.style.display = "none";
-            applyHexInputs(STATE.color.palette);
-            refreshStylePreview();
-        }
-
-        function selectCustomColor() {
-            selectedIdx = -1;
-            STATE.color = { name: "custom", custom: customInput.value || "", palette: {} };
-            grid.querySelectorAll(".color-card").forEach(function (card) { card.classList.remove("selected"); });
-            customCard.classList.add("selected");
-            customInput.style.display = "block";
-            customInput.focus();
-            refreshStylePreview();
-        }
-
-        cands.forEach(function (c, idx) {
-            var pal = normPalette(c);
-            var refs = {};
-            var card = el("div", "color-card");
-            var sw = el("div", "swatches");
-            PALETTE_ROLES.forEach(function (role) {
-                if (!pal[role]) return;
-                var col = el("div", "swatch-col");
-                var s = el("div", "swatch"); s.style.background = pal[role];
-                refs[role] = s;
-                col.appendChild(s); col.appendChild(el("div", "swatch-role", t("role_" + role)));
-                sw.appendChild(col);
-            });
-            cardSwatchRefs[idx] = refs;
-            card.appendChild(sw);
-            card.appendChild(el("div", "color-name", localized(c, "name") || (t("option_prefix") + " " + (idx + 1))));
-            if (localized(c, "note")) card.appendChild(el("div", "color-note", localized(c, "note")));
-            card.addEventListener("click", function () { selectCard(idx); });
-            grid.appendChild(card);
         });
-        var customCard = el("div", "color-card color-card-custom");
-        customCard.appendChild(el("div", "color-name", t("custom_color")));
-        customCard.addEventListener("click", selectCustomColor);
-        grid.appendChild(customCard);
-        sec.appendChild(grid);
-        customInput.addEventListener("input", function () {
-            if (!STATE.color || STATE.color.name !== "custom") selectCustomColor();
-            STATE.color.custom = customInput.value;
-            refreshStylePreview();
-        });
-        sec.appendChild(customInput);
-
-        var override = el("div", "hex-override");
-        override.appendChild(el("div", "subfield-label", t("hex_override")));
-        var row = el("div", "hex-row");
-        PALETTE_ROLES.forEach(function (role) {
-            var wrap = el("div", "hex-cell");
-            wrap.appendChild(el("div", "hex-cell-label", t("role_" + role)));
-            var line = el("div", "hex-input-line");
-            var sw = el("div", "hex-swatch hex-swatch-empty");
-            var inp = document.createElement("input");
-            inp.type = "text"; inp.placeholder = "#";
-            inp.addEventListener("input", function () {
-                if (!STATE.color) STATE.color = { name: "custom", palette: {} };
-                if (!STATE.color.palette) STATE.color.palette = {};
-                STATE.color.palette[role] = inp.value;
-                paintSwatch(sw, inp.value);
-                // Reflect a valid override straight onto the selected card so the
-                // user sees the change in context, not just in the input row.
-                var n = normHex(inp.value);
-                if (n && selectedIdx >= 0 && cardSwatchRefs[selectedIdx] && cardSwatchRefs[selectedIdx][role]) {
-                    cardSwatchRefs[selectedIdx][role].style.background = n;
-                }
-                refreshStylePreview();
-            });
-            hexInputs[role] = inp; hexSwatches[role] = sw;
-            line.appendChild(sw); line.appendChild(inp);
-            wrap.appendChild(line); row.appendChild(wrap);
-        });
-        override.appendChild(row);
-        sec.appendChild(override);
-        host.appendChild(sec);
-
-        var selIdx = -1;
-        if (STATE.color && STATE.color.name && STATE.color.name !== "custom") {
-            cands.forEach(function (c, i) { if (c.name === STATE.color.name) selIdx = i; });
-        }
-        if (STATE.color && STATE.color.name === "custom") {
-            customInput.value = STATE.color.custom || "";
-            selectCustomColor();
-        } else if (selIdx >= 0) {
-            selectCard(selIdx);
-        } else {
-            applyHexInputs((STATE.color && STATE.color.palette) || {});
-        }
     }
 
-    function renderIcons(host) {
-        var sec = section(6, "sec_icons");
-        enumField(sec, CAT.icons, recOrFirst("icons", CAT.icons),
-            function () { return STATE.icons; }, function (v) { STATE.icons = v; refreshStylePreview(); },
-            { allowCustom: true });
-        host.appendChild(sec);
-    }
-
-    function previewFontStack(primary, fallback) {
-        if (!primary) return fallback || "";
-        if (!fallback) return primary;
-        return primary + ", " + fallback;
-    }
-
-    function sampleText(role, script) {
-        if (role === "heading") return t(script === "latin" ? "preview_latin_title" : "preview_big_title");
-        return t(script === "latin" ? "preview_latin_body" : "preview_body_intro");
-    }
-
-    function fontSample(box, slot, css, role) {
-        var line = el("div", "font-sample-line");
-        var cjk = el("span", "fs-cjk", sampleText(role, "cjk"));
-        var lat = el("span", "fs-latin", sampleText(role, "latin"));
-        var cjkStack = previewFontStack(slot.cjk, css);
-        var latinStack = previewFontStack(slot.latin, css);
-        if (cjkStack) cjk.style.fontFamily = cjkStack;
-        if (latinStack) lat.style.fontFamily = latinStack;
-        if (cjkStack) cjk.title = cjkStack;
-        if (latinStack) lat.title = latinStack;
-        line.appendChild(cjk); line.appendChild(lat); box.appendChild(line);
-    }
-
-    function renderTypography(host) {
-        var f = REC.typography || {};
-        var cands = f.candidates || [];
-        var sec = section(7, "sec_type");
-        var grid = el("div", "font-grid");
-        var customInput = el("textarea", "text-input custom-typography-input");
-        customInput.rows = 2;
-        customInput.placeholder = t("custom_typography_placeholder");
-        customInput.style.display = "none";
-
-        function selectFont(idx, preserveSizing) {
-            var c = normTypography(cands[idx] || {});
-            var prev = STATE.typography || {};
-            STATE.typography = {
-                name: c.name || "",
-                heading: c.heading || {},
-                body: c.body || {},
-                body_size: (preserveSizing && prev.body_size) ? prev.body_size : (c.body_size || prev.body_size || ""),
-                sizes: (preserveSizing && prev.sizes) ? Object.assign({}, prev.sizes) : Object.assign({}, c.sizes || {})
-            };
-            if (sizeInput) sizeInput.value = STATE.typography.body_size || "";
-            customInput.style.display = "none";
-            grid.querySelectorAll(".font-card").forEach(function (card, i) { card.classList.toggle("selected", i === idx); });
-            refreshSizeInputs();   // fill any role with no value yet; never overwrites existing values
-            refreshStylePreview();
+    function fontChoiceLabel(font) {
+        var label = localized(font, "label") || font.id;
+        if (String(label).toLowerCase() === String(font.id).toLowerCase()) {
+            return String(font.id);
         }
+        return label + " · " + font.id;
+    }
 
-        function selectCustomTypography() {
-            var prev = STATE.typography || {};
-            STATE.typography = {
-                name: "custom",
-                custom: customInput.value || "",
-                heading: {},
-                body: {},
-                body_size: prev.body_size || "",
-                sizes: Object.assign({}, prev.sizes || {})   // switching font family must not drop sizes
-            };
-            grid.querySelectorAll(".font-card").forEach(function (card) { card.classList.remove("selected"); });
-            customCard.classList.add("selected");
-            customInput.style.display = "block";
-            customInput.focus();
-            refreshSizeInputs();
-            refreshStylePreview();
-        }
+    function typographyFieldLabel(field) {
+        if (field === "english") return t("english_font");
+        return t("primary_language_font");
+    }
 
-        cands.forEach(function (c, idx) {
-            c = normTypography(c);
-            var head = c.heading || {}, body = c.body || {};
-            var card = el("div", "font-card");
-            var top = el("div", "font-card-head");
-            top.appendChild(el("span", "font-card-name", localized(c, "name") || (t("option_prefix") + " " + (idx + 1))));
-            var meta = t("font_heading") + " " + t("cjk") + ":" + (head.cjk || "—") + " / " + t("latin") + ":" + (head.latin || "—")
-                + "  ·  " + t("font_body") + " " + t("cjk") + ":" + (body.cjk || "—") + " / " + t("latin") + ":" + (body.latin || "—");
-            if (c.body_size) meta += "  ·  " + t("font_body_size") + ":" + c.body_size + "px";
-            top.appendChild(el("span", "font-card-meta", meta));
-            card.appendChild(top);
-            var hbox = el("div", "font-sample-heading-box"); fontSample(hbox, head, head.css, "heading"); card.appendChild(hbox);
-            var bbox = el("div", "font-sample-body-box"); fontSample(bbox, body, body.css, "body"); card.appendChild(bbox);
-            if (localized(c, "note")) card.appendChild(el("div", "color-note", localized(c, "note")));
-            card.addEventListener("click", function () { selectFont(idx); });
-            grid.appendChild(card);
+    function typographyChoiceConfigs() {
+        var configs = [];
+        ["heading", "body"].forEach(function (role) {
+            configs.push([role, "primary"]);
+            if (!isEnglishProject()) configs.push([role, "english"]);
         });
-        var customCard = el("div", "font-card font-card-custom");
-        customCard.appendChild(el("div", "font-card-name", t("custom_typography")));
-        customCard.addEventListener("click", selectCustomTypography);
-        grid.appendChild(customCard);
-        sec.appendChild(grid);
-        customInput.addEventListener("input", function () {
-            if (!STATE.typography || STATE.typography.name !== "custom") selectCustomTypography();
-            STATE.typography.custom = customInput.value;
-            refreshStylePreview();
-        });
-        sec.appendChild(customInput);
+        return configs;
+    }
 
-        var sizeField = el("div", "subfield");
-        sizeField.appendChild(el("div", "subfield-label", t("font_body_size")));
-        var sizeRow = el("div", "font-size-row");
-        var sizeInput = el("input", "num-input font-size-input");
-        sizeInput.type = "number";
-        sizeInput.min = "8";
-        sizeInput.max = "96";
-        sizeInput.step = "1";
-        sizeInput.value = (STATE.typography && STATE.typography.body_size) || "";
-        sizeInput.placeholder = isPptCanvas(STATE.canvas) ? "16 / 20 / 24" : "40 / 48";
-        sizeInput.addEventListener("input", function () {
-            if (!STATE.typography) STATE.typography = { name: "", heading: {}, body: {} };
-            // Independent input — body never auto-changes the role sizes (no
-            // interlinking); the role inputs carry their own values.
-            STATE.typography.body_size = sizeInput.value;
-            refreshBodySizeHint();   // hint text only (e.g. out-of-range flag) — no value cascade
-            refreshStylePreview();
-        });
-        sizeRow.appendChild(sizeInput);
-        var sizeHint = el("div", "toggle-desc");
-        sizeRow.appendChild(sizeHint);
-        // Hint only — the user's value is never overwritten; downstream §g
-        // re-derives if ignored. PPT body is one fixed px value per delivery
-        // purpose (not a range); non-PPT canvases scale px to canvas height.
-        // Everything is px — lo/hi are only a sanity envelope for the OOR flag.
-        refreshBodySizeHint = function () {
-            var txt = t("font_body_size_hint");
-            var lo, hi;
-            if (isPptCanvas(STATE.canvas)) {
-                var pb = deliveryBodyPx(STATE.delivery_purpose);
-                lo = pb.lo; hi = pb.hi;
-                txt += " " + t("body_size_hint_purpose").replace("{def}", pb.def);
-            } else {
-                var h = canvasHeight(STATE.canvas);
-                var band = bodySizeRatioBand(STATE.canvas);
-                if (h) {
-                    lo = Math.round(h * band.lo); hi = Math.round(h * band.hi);
-                    txt += " " + t("body_size_hint_canvas")
-                        .replace("{lo}", lo).replace("{hi}", hi);
-                }
+    function editorTypography() {
+        var fonts = {};
+        ["primary", "english"].forEach(function (field) {
+            if (field === "english" && /^zh(?:-|$)/i.test(recommendationLanguage())) {
+                fonts.english = "Arial";
+                return;
             }
-            // Flag (hint only — never auto-corrected) a value far outside the
-            // canvas's usual px range, so an accidental extreme value is visible
-            // instead of silently submitting it.
-            var cur = parseFloat(STATE.typography && STATE.typography.body_size);
-            if (isFinite(cur) && isFinite(lo) && isFinite(hi) && (cur < lo || cur > hi)) {
-                txt += " " + t("body_size_hint_oor");
-            }
-            sizeHint.textContent = txt;
-        };
-        refreshBodySizeHint();
-        sizeField.appendChild(sizeRow);
-
-        // Delivery purpose is a Stage-1 anchor confirmed inside renderAudience (§c) —
-        // it is set before this Stage-2 section exists, so its value drives the
-        // body-size hint here via STATE.delivery_purpose (preserved across the
-        // single-session transition). The control itself no longer lives here.
-        sec.appendChild(sizeField);
-
-        // Per-role size override (parallel to color's per-role HEX override): the
-        // ramp derives title / subtitle / annotation from body, but the user may
-        // set each explicitly. Values are px (the system's only unit).
-        var sizeOverride = el("div", "hex-override");
-        sizeOverride.appendChild(el("div", "subfield-label", t("size_override")));
-        var srow = el("div", "hex-row");
-        var sizeInputs = {};
-        SIZE_ROLES.forEach(function (role) {
-            var wrap = el("div", "hex-cell");
-            wrap.appendChild(el("div", "hex-cell-label", t("size_role_" + role)));
-            var inp = document.createElement("input");
-            inp.type = "number"; inp.min = "6"; inp.max = "200"; inp.step = "1";
-            inp.addEventListener("input", function () {
-                if (!STATE.typography) STATE.typography = { name: "", heading: {}, body: {} };
-                if (!STATE.typography.sizes) STATE.typography.sizes = {};
-                // Independent input — each role holds its own value; no cascade.
-                STATE.typography.sizes[role] = inp.value;
-                refreshStylePreview();
-            });
-            sizeInputs[role] = inp;
-            wrap.appendChild(inp); srow.appendChild(wrap);
+            var list = fontCatalogEntries(field);
+            var safe = list.find(function (font) { return font.availability === "office-safe"; });
+            fonts[field] = (safe || list[0] || {}).id || "";
         });
-        sizeOverride.appendChild(srow);
-        sec.appendChild(sizeOverride);
+        return normTypography({
+            name: "custom", heading: fonts, body: fonts,
+            body_size: defaultBodySizeForCanvas(STATE.canvas, STATE.delivery_purpose)
+        });
+    }
 
-        // Inputs are independent — this only **fills a role that has no value yet**
-        // (a one-time starting suggestion from the ramp) and reflects the current
-        // value into the input. It never overwrites an existing value, so editing
-        // body / purpose / canvas does not cascade into the role sizes, and a
-        // re-render (canvas / language switch) preserves exactly what the user sees.
+    // Match either stack order using the same language metadata as the pickers.
+    // A single suggested face leaves the user's English selection untouched.
+    function suggestedFontRole(stack, english) {
+        var names = stack.split(",").map(function (name) {
+            return name.trim().replace(/^(['"])(.*)\1$/, "$2");
+        }).filter(function (name) {
+            return name && !/^(sans-serif|serif|monospace|system-ui|cursive|fantasy)$/i.test(name);
+        });
+        function faceFor(language) {
+            return names.find(function (name) {
+                var font = findFontCatalogEntry(name);
+                return font && fontSupportsLanguage(font, language);
+            });
+        }
+        var first = names[0] || stack.split(",")[0].trim();
+        if (isEnglishProject()) return {primary: faceFor("en") || first};
+        if (names.length < 2) return {primary: first, english: english};
+        var latin = faceFor("en");
+        var primary = faceFor(recommendationLanguage()) ||
+            names.find(function (name) { return name !== latin; }) || first;
+        if (!latin || latin === primary) latin = names.find(function (name) { return name !== primary; });
+        return {primary: primary, english: english || latin};
+    }
+
+    function renderFontSuggestions(host, typography) {
+        var entries = suggestion("typography") || [];
+        if (!entries.length) return;
+        var shelf = suggestionShelf(host);
+        var defaults = editorTypography();
+        var language = recommendationLanguage();
+        var script = fontScriptTokens(language);
+        var samples = MESSAGES[script.includes("hant") ? "zh-TW" : language.split("-")[0]] || MESSAGES[LANG];
+        entries.forEach(function (entry) {
+            var name = localized(entry, "name") || entry.title_font;
+            var size = entry.body_size;
+            var fonts = {
+                heading: suggestedFontRole(entry.title_font, entry.title_english),
+                body: suggestedFontRole(entry.body_font, entry.body_english)
+            };
+            var button = el("button", "font-card");
+            button.type = "button";
+            var title = el("span", "font-card-name", name);
+            suggestionBadge(title);
+            button.appendChild(title);
+            function specimen(role, family, text) {
+                var font = fonts[role];
+                if (font.english) family = font.english + ", " + font.primary;
+                var line = el("span", "font-specimen-" + role, text);
+                line.style.fontFamily = family + ", " + derivedFontCss(font);
+                button.appendChild(line);
+                return family;
+            }
+            var heading = specimen("heading", entry.title_font, samples.font_specimen_title);
+            var body = specimen("body", entry.body_font, samples.font_specimen_body);
+            var families = heading + " · " + body + (size ? " · " + size + " px" : "");
+            button.appendChild(el("span", "font-families", families));
+            var note = localized(entry, "note");
+            if (note) button.appendChild(el("span", "color-note", note));
+            markSelected(button, !visualFieldFree("typography") && typography.name === name &&
+                Object.keys(fonts).every(function (role) {
+                    return typography[role].primary === fonts[role].primary &&
+                        (!fonts[role].english || typography[role].english === fonts[role].english);
+                }) &&
+                (!size || Number(typography.body_size) === size));
+            button.addEventListener("click", function () {
+                VISUAL_EDITS.add("typography");
+                typography.name = name;
+                Object.keys(fonts).forEach(function (role) {
+                    typography[role] = normalizedFontRole({
+                        primary: fonts[role].primary,
+                        english: fonts[role].english || typography[role].english || defaults[role].english
+                    });
+                });
+                if (size) {
+                    typography.body_size = size;
+                    TYPOGRAPHY_SIZE_OVERRIDES.body = true;
+                }
+                SIZE_ROLES.forEach(function (role) {
+                    if (entry.sizes && entry.sizes[role]) {
+                        typography.sizes[role] = entry.sizes[role];
+                        TYPOGRAPHY_SIZE_OVERRIDES[role] = true;
+                    }
+                });
+                syncUnpinnedTypographySizes(false);
+                renderAll();
+            });
+            shelf.appendChild(button);
+        });
+    }
+
+    function renderTypography(host, refresh) {
+        if (!STATE.typography) {
+            STATE.typography = editorTypography();
+            syncUnpinnedTypographySizes(false);
+        }
+        var typography = normTypography(STATE.typography);
+        STATE.typography = typography;
+        renderFontSuggestions(host, typography);
+        var candidates = componentCandidates("typography").filter(typographyFamiliesComplete);
+        if (candidates.length) {
+            var cards = el("div", "color-grid");
+            candidates.forEach(function (candidate) {
+                var font = normTypography(candidate);
+                var button = el("button", "font-card");
+                button.type = "button";
+                button.appendChild(el("span", "font-card-name", localized(candidate, "name") || font.heading.primary));
+                var text = el("span", "font-sample-heading-box", font.heading.primary + " · " + font.body.primary);
+                text.style.fontFamily = font.heading.primary + ", " + font.heading.css;
+                button.appendChild(text);
+                button.addEventListener("click", function () {
+                    VISUAL_EDITS.add("typography");
+                    typography.name = localized(candidate, "name");
+                    typography.heading = font.heading;
+                    typography.body = font.body;
+                    renderAll();
+                });
+                cards.appendChild(button);
+            });
+            host.appendChild(cards);
+        }
+
+        function edited() {
+            VISUAL_EDITS.add("typography");
+            typography.name = "custom";
+            host.querySelectorAll(".font-card").forEach(function (button) { markSelected(button, false); });
+            clearStatus();
+        }
+        var grid = el("div", "font-picker-fields");
+        grid.title = t("font_picker_hint");
+        typographyChoiceConfigs().forEach(function (config) {
+            var role = config[0], key = config[1];
+            var label = t("font_" + role) + " · " + typographyFieldLabel(key);
+            var field = el("div", "input-field");
+            field.appendChild(el("span", "hex-cell-label", label));
+            var options = fontCatalogEntries(key);
+            var select = el("select", "font-select text-input");
+            select.setAttribute("aria-label", label);
+            var slot = typography[role];
+            var value = slot[key] || "";
+            options.forEach(function (font) {
+                var option = el("option", "", fontChoiceLabel(font));
+                option.value = font.id;
+                select.appendChild(option);
+            });
+            var other = el("option", "", t("other_installed_font"));
+            other.value = "__other__";
+            select.appendChild(other);
+            var match = options.find(function (font) { return font.id.toLowerCase() === value.toLowerCase(); });
+            select.value = match ? match.id : other.value;
+            var input = el("input", "text-input other-font-input");
+            input.type = "text";
+            input.placeholder = t("other_font_placeholder");
+            input.setAttribute("aria-label", label + " · " + input.placeholder);
+            input.hidden = !!match;
+            input.value = match ? "" : value;
+            function change() {
+                edited();
+                slot[key] = input.hidden ? select.value : input.value;
+                slot.css = derivedFontCss(slot);
+                select.style.fontFamily = slot[key] || "";
+                refresh();
+            }
+            select.addEventListener("change", function () {
+                input.hidden = select.value !== other.value;
+                change();
+                if (!input.hidden) input.focus();
+            });
+            input.addEventListener("input", change);
+            field.appendChild(select);
+            field.appendChild(input);
+            grid.appendChild(field);
+        });
+        host.appendChild(grid);
+        var sizes = el("div", "font-picker-fields");
+        sizes.title = t("font_body_size_hint");
+        var controls = {};
+        ["body"].concat(SIZE_ROLES).forEach(function (role) {
+            var field = el("label", "input-field");
+            var label = t(role === "body" ? "font_body_size" : "size_role_" + role);
+            field.appendChild(el("span", "hex-cell-label", label + " (px)"));
+            var input = el("input", "text-input font-size-input");
+            input.type = "number";
+            input.min = "1";
+            input.step = "any";
+            input.name = role === "body" ? "body_size" : role;
+            var hint = el("span", "toggle-desc");
+            if (role === "body") hint.setAttribute("aria-live", "polite");
+            input.addEventListener("input", function () {
+                edited();
+                TYPOGRAPHY_SIZE_OVERRIDES[role] = true;
+                refresh();
+                if (role === "body") {
+                    typography.body_size = input.value;
+                    syncUnpinnedTypographySizes(false);
+                } else {
+                    typography.sizes[role] = input.value;
+                    refreshSizeInputs();
+                }
+            });
+            controls[role] = { input: input, hint: hint };
+            field.appendChild(input);
+            field.appendChild(hint);
+            sizes.appendChild(field);
+        });
+        host.appendChild(sizes);
         refreshSizeInputs = function () {
-            if (!STATE.typography) STATE.typography = { name: "", heading: {}, body: {} };
-            if (!STATE.typography.sizes) STATE.typography.sizes = {};
-            var bodyVal = parseFloat(STATE.typography.body_size) ||
-                (isPptCanvas(STATE.canvas) ? deliveryBodyPx(STATE.delivery_purpose).def : 40);
-            SIZE_ROLES.forEach(function (role) {
-                var cur = STATE.typography.sizes[role];
-                var hasVal = cur !== undefined && cur !== null && cur !== "";
-                if (!hasVal) STATE.typography.sizes[role] = deriveSize(role, bodyVal);
-                if (sizeInputs[role]) sizeInputs[role].value = STATE.typography.sizes[role];
+            Object.keys(controls).forEach(function (role) {
+                var control = controls[role];
+                var value = role === "body" ? typography.body_size : typography.sizes[role];
+                if (document.activeElement !== control.input) control.input.value = value;
+                var pt = formatPtFromPx(value);
+                var text = pt ? t("role_size_pt_hint").replace("{pt}", pt) : "";
+                if (role === "body") {
+                    var band = bodySizeBandForCanvas(STATE.canvas, STATE.delivery_purpose);
+                    var px = Number(value);
+                    var outside = px > 0 && (px < band.low || px > band.high);
+                    control.hint.classList.toggle("outside-range", outside);
+                    text += (text ? " · " : "") + t(outside ? "body_size_outside" : "body_size_range")
+                        .replace("{range}", band.low + "–" + band.high);
+                }
+                control.hint.textContent = text;
             });
         };
         refreshSizeInputs();
-
-        var subfp = el("div", "subfield");
-        subfp.appendChild(el("div", "subfield-label", t("formula_policy")));
-        enumField(subfp, CAT.formula_policy, recOrFirst("formula_policy", CAT.formula_policy),
-            function () { return STATE.formula_policy; }, function (v) { STATE.formula_policy = v; });
-        sec.appendChild(subfp);
-        host.appendChild(sec);
-
-        var selIdx = -1;
-        if (STATE.typography && STATE.typography.name) cands.forEach(function (c, i) { if (c.name === STATE.typography.name) selIdx = i; });
-        if (selIdx >= 0) selectFont(selIdx, true);
-        else if (STATE.typography && STATE.typography.name === "custom") {
-            customInput.value = STATE.typography.custom || "";
-            customCard.classList.add("selected");
-            customInput.style.display = "block";
-        }
     }
 
-    // Combined color + typography + icon preview — not a separate confirmation, just a
-    // live "overall impression" of the style choices made above. Kept
-    // deliberately abstract (a style chip, not a slide layout); page layout
-    // preview is the live-preview server's job (Step 6).
-    function renderStylePreview(host) {
-        var wrap = el("div", "style-preview");
-        var label = el("div", "style-preview-label");
-        label.appendChild(el("span", "spl-title", t("style_preview_label")));
-        // The "rough feel, not a slide layout" caveat sits in the label in the
-        // UI font — never rendered in the candidate's body font, so it cannot
-        // pose as sample content.
-        label.appendChild(el("span", "spl-note", t("style_preview_body")));
-        wrap.appendChild(label);
-        var card = el("div", "style-preview-card");
-        var textcol = el("div", "sp-textcol");
-        var title = el("div", "sp-title");
-        var titleCjk = el("span", "sp-title-cjk");
-        var titleLat = el("span", "sp-title-lat");
-        title.appendChild(titleCjk); title.appendChild(titleLat);
-        var bodyRow = el("div", "sp-body");
-        var accentBar = el("span", "sp-accent-bar");
-        var bodyWrap = el("div", "sp-body-wrap");
-        var bodyCjk = el("span", "sp-body-cjk");
-        var bodyLat = el("span", "sp-body-lat");
-        bodyWrap.appendChild(bodyCjk); bodyWrap.appendChild(bodyLat);
-        bodyRow.appendChild(accentBar); bodyRow.appendChild(bodyWrap);
-        textcol.appendChild(title); textcol.appendChild(bodyRow);
-        var content = el("div", "sp-content");
-        var chip = el("div", "sp-chip");
-        var chipDot = el("span", "sp-chip-dot");
-        var chipLabel = el("span", "sp-chip-label");
-        chip.appendChild(chipDot); chip.appendChild(chipLabel);
-        card.appendChild(textcol); card.appendChild(content); card.appendChild(chip);
-        wrap.appendChild(card);
-        host.appendChild(wrap);
-        // The strip is mounted inside the top bar on Stage 2, so it stays visible
-        // while the center form scrolls.
-        wrap.style.top = "0px";
-
-        function paint() {
-            var pal = (STATE.color && STATE.color.palette) || {};
-            var typ = STATE.typography || {};
-            var head = typ.heading || {}, body = typ.body || {};
-            var bg = hexOr(pal.background, "#ffffff");
-            var sbg = hexOr(pal.secondary_bg, bg);
-            var pri = hexOr(pal.primary, "#1a3a6b");
-            var acc = hexOr(pal.accent, pri);
-            var sacc = hexOr(pal.secondary_accent, acc);
-            var txt = hexOr(pal.body_text, "#1d2430");
-            // body_size is px everywhere — preview it directly, no conversion.
-            var rawSize = parseFloat(typ.body_size) || (isPptCanvas(STATE.canvas) ? 24 : 18);
-            var bodyPx = Math.max(12, Math.min(34, rawSize));
-            var headStack = previewFontStack(head.cjk, head.css);
-            var headLatStack = previewFontStack(head.latin, head.css);
-            var bodyStack = previewFontStack(body.cjk, body.css);
-            var bodyLatStack = previewFontStack(body.latin, body.css);
-
-            card.style.background = bg;
-            titleCjk.textContent = t("preview_big_title");
-            titleLat.textContent = t("preview_section_title");
-            title.style.color = pri;
-            title.style.fontSize = Math.round(bodyPx * 1.7) + "px";
-            titleCjk.style.fontFamily = headStack || "";
-            titleLat.style.fontFamily = headLatStack || "";
-            // CJK and Latin previewed with their own stacks (mirrors the title
-            // and the per-card font samples) so each script's font is visible.
-            bodyCjk.textContent = t("preview_body_intro");
-            bodyLat.textContent = "";
-            bodyWrap.style.color = txt;
-            bodyWrap.style.fontSize = bodyPx + "px";
-            bodyCjk.style.fontFamily = bodyStack || "";
-            bodyLat.style.fontFamily = bodyLatStack || "";
-            accentBar.style.background = acc;
-            content.style.color = txt;
-            content.innerHTML = stylePreviewContentMarkup(STATE.icons);
-            chip.style.background = sbg;
-            chipDot.style.background = sacc;
-            chipLabel.textContent = t("role_secondary_bg");
-            chipLabel.style.color = txt;
-        }
-        refreshStylePreview = paint;
-        paint();
+    // ---- Delivery and workflow -------------------------------------------
+    function completeOutlineBlocked() {
+        return (recommendationFieldLocked("design_spec_depth") && REC.design_spec_depth.value === "brief") ||
+            (recommendationFieldLocked("outline_mode") && REC.outline_mode.value === "unrestricted");
     }
 
-    function renderDirectionPreview(host) {
-        var wrap = el("div", "style-preview direction-preview");
-        var label = el("div", "style-preview-label");
-        label.appendChild(el("span", "spl-title", t("sub_visual")));
-        label.appendChild(el("span", "spl-note", t("style_preview_body")));
-        wrap.appendChild(label);
-        var card = el("div", "style-preview-card direction-preview-card");
-        var visual = el("div", "direction-preview-visual");
-        var copy = el("div", "direction-preview-copy");
-        var title = el("div", "direction-preview-title");
-        var desc = el("div", "direction-preview-desc");
-        copy.appendChild(title);
-        copy.appendChild(desc);
-        card.appendChild(visual);
-        card.appendChild(copy);
-        wrap.appendChild(card);
-        host.appendChild(wrap);
-        function paint() {
-            var option = findCatalogOption(CAT.visual_styles, STATE.visual_style);
-            visual.innerHTML = "";
-            appendVisualStyleImage(visual, STATE.visual_style);
-            title.textContent = option ? optionLabel(option) : (STATE.visual_style || "");
-            desc.textContent = option ? optionDesc(option) : "";
+    function syncOutlineMode() {
+        if (STATE.refine_spec) {
+            STATE.outline_mode = "planned";
+            STATE.design_spec_depth = "complete";
+            return;
         }
-        refreshDirectionPreview = paint;
-        paint();
+        if (recommendationFieldLocked("outline_mode")) STATE.outline_mode = REC.outline_mode.value;
+        if (recommendationFieldLocked("design_spec_depth")) {
+            STATE.design_spec_depth = REC.design_spec_depth.value;
+            if (STATE.design_spec_depth === "complete") STATE.outline_mode = "planned";
+        }
+        if (STATE.outline_mode === "unrestricted") STATE.design_spec_depth = "brief";
     }
 
-    function renderImageStrategyPreview(host) {
-        var wrap = el("div", "style-preview image-strategy-left-preview");
-        var label = el("div", "style-preview-label");
-        label.appendChild(el("span", "spl-title", t("image_strategy")));
-        label.appendChild(el("span", "spl-note", t("image_strategy_reference_hint")));
-        wrap.appendChild(label);
-        var card = el("div", "style-preview-card image-strategy-preview-card");
-        var visual = el("div", "image-strategy-preview-visual");
-        var copy = el("div", "direction-preview-copy");
-        var title = el("div", "direction-preview-title");
-        var desc = el("div", "direction-preview-desc");
-        copy.appendChild(title);
-        copy.appendChild(desc);
-        card.appendChild(visual);
-        card.appendChild(copy);
-        wrap.appendChild(card);
-        host.appendChild(wrap);
-        function paint() {
-            var show = needsGeneratedImagesForUsage(STATE.image_usage);
-            wrap.hidden = !show;
-            if (!show) return;
-            var strategy = STATE.image_strategy || {};
-            visual.innerHTML = "";
-            var row = appendImageStrategyPreviews(visual, strategy);
-            visual.classList.toggle("image-strategy-preview-empty", !row);
-            if (!row) visual.appendChild(el("div", "toggle-desc", t("image_strategy_no_reference")));
-            title.textContent = strategy.name || t("image_strategy_manual");
-            var parts = [];
-            if (strategy.rendering) parts.push(t("image_strategy_rendering") + ": " + comparisonValueLabel("rendering", strategy.rendering));
-            if (strategy.palette) parts.push(t("image_strategy_palette") + ": " + comparisonValueLabel("palette", strategy.palette));
-            desc.textContent = parts.join(" · ") || t("image_strategy_reference_hint");
-        }
-        refreshImageStrategyPreview = paint;
-        paint();
-    }
-
-    function findCatalogOption(list, id) {
-        var flat = [];
-        (list || []).forEach(function (item) {
-            if (item && item.items) flat = flat.concat(item.items);
-            else flat.push(item);
-        });
-        for (var i = 0; i < flat.length; i += 1) {
-            if (flat[i] && flat[i].id === id) return flat[i];
-        }
-        return null;
-    }
-
-    function stylePreviewRows() {
-        return [
-            [t("preview_point_1_title"), t("preview_point_1_text")],
-            [t("preview_point_2_title"), t("preview_point_2_text")],
-            [t("preview_point_3_title"), t("preview_point_3_text")]
-        ];
-    }
-
-    function stylePreviewContentMarkup(iconId) {
-        var rows = stylePreviewRows();
-        var icons = stylePreviewIconSamples(iconId, rows.length);
-        return rows.map(function (row, idx) {
-            return '<div class="sp-content-row">' +
-                '<span class="sp-content-icon">' + icons[idx] + '</span>' +
-                '<span class="sp-content-copy"><b>' + escapeHtml(row[0]) + '</b><small>' + escapeHtml(row[1]) + '</small></span>' +
-                '</div>';
-        }).join("");
-    }
-
-    function stylePreviewIconSamples(iconId, count) {
-        if (iconId === "emoji") return ["📊", "💡", "✅"].slice(0, count).map(function (x) {
-            return '<span class="sp-icon-emoji">' + x + '</span>';
-        });
-        if (iconId === "none") return new Array(count).fill('<span class="sp-icon-none-dot"></span>');
-        var samples = ICON_PREVIEWS[iconId] || [];
-        var out = [];
-        for (var i = 0; i < count; i += 1) {
-            var sample = samples[i % Math.max(samples.length, 1)];
-            out.push(sample ? '<span class="sp-icon-mark" title="' + escapeHtml(sample.name || "") + '">' + (sample.svg || "") + '</span>' : '<span class="sp-icon-none-dot"></span>');
-        }
-        return out;
-    }
-
-    function renderImages(host) {
-        var sec = section(8, "sec_images");
-        var usageChips = el("div", "chips");
-        var usageNote = el("div", "subfield");
-        usageNote.appendChild(el("div", "subfield-label", t("image_usage_notes")));
-        var usageNoteInput = el("textarea", "text-input image-usage-notes-input");
-        usageNoteInput.placeholder = t("image_usage_notes_placeholder");
-        usageNoteInput.value = STATE.image_notes || "";
-        usageNoteInput.addEventListener("input", function () { STATE.image_notes = usageNoteInput.value; });
-        usageNote.appendChild(usageNoteInput);
-        var sub = el("div", "subfield");
-        sub.appendChild(el("div", "subfield-label", t("image_ai_path")));
-        var strategySub = el("div", "subfield image-strategy-subfield");
-        strategySub.appendChild(el("div", "subfield-label", t("image_strategy")));
-        strategySub.appendChild(el("div", "toggle-desc", t("image_strategy_reference_hint")));
-        var strategyGrid = el("div", "font-grid");
-        var strategyCands = imageStrategyRecommendationCandidates();
-        function needsGeneratedImages() {
-            return needsGeneratedImagesForUsage(STATE.image_usage);
-        }
-        function refreshAiControls() {
-            var needsAiPath = needsGeneratedImages();
-            sub.style.display = needsAiPath ? "block" : "none";
-            strategySub.style.display = needsAiPath ? "block" : "none";
-            refreshImageStrategyPreview();
-        }
-        function markStrategyCard(selectedCard) {
-            strategyGrid.querySelectorAll(".font-card").forEach(function (card) {
-                card.classList.toggle("selected", card === selectedCard);
-            });
-        }
-        function selectImageStrategy(idx, selectedCard) {
-            var c = strategyCands[idx] || {};
-            STATE.image_strategy = {
-                name: localized(c, "name") || c.name || "",
-                rendering: c.rendering || "",
-                palette: c.palette || "",
-                visual: localized(c, "visual") || "",
-                color: imageStrategyColorSummary(c),
-                mood: localized(c, "mood") || ""
-            };
-            markStrategyCard(selectedCard || strategyGrid.querySelector('[data-strategy-index="' + idx + '"]'));
-            refreshImageStrategyPreview();
-        }
-        strategyCands.forEach(function (c, idx) {
-            var card = el("div", "font-card");
-            card.setAttribute("data-strategy-index", String(idx));
-            var top = el("div", "font-card-head");
-            top.appendChild(el("span", "font-card-name", localized(c, "name") || (t("option_prefix") + " " + (idx + 1))));
-            var meta = [];
-            if (c.rendering) meta.push(t("image_strategy_rendering") + ":" + comparisonValueLabel("rendering", c.rendering));
-            if (c.palette) meta.push(t("image_strategy_palette") + ":" + comparisonValueLabel("palette", c.palette));
-            if (meta.length) top.appendChild(el("span", "font-card-meta", meta.join("  ·  ")));
-            card.appendChild(top);
-            [
-                ["image_strategy_visual", localized(c, "visual")],
-                ["image_strategy_color", imageStrategyColorSummary(c)],
-                ["image_strategy_mood", localized(c, "mood")]
-            ].forEach(function (row) {
-                if (row[1]) card.appendChild(el("div", "color-note", t(row[0]) + "：" + row[1]));
-            });
-            card.addEventListener("click", function () { selectImageStrategy(idx, card); });
-            strategyGrid.appendChild(card);
-        });
-        if (!strategyCands.length) strategyGrid.appendChild(el("div", "toggle-desc", t("image_strategy_empty")));
-        var manualCard = el("div", "font-card image-strategy-manual-card");
-        var manualTop = el("div", "font-card-head");
-        manualTop.appendChild(el("span", "font-card-name", t("image_strategy_manual")));
-        manualTop.appendChild(el("span", "font-card-meta", t("image_strategy_manual_desc")));
-        manualCard.appendChild(manualTop);
-        var manualControls = el("div", "image-strategy-manual-controls");
-        var manualRendering = firstComparisonId("rendering", (STATE.image_strategy && STATE.image_strategy.rendering) || (strategyCands[0] && strategyCands[0].rendering));
-        var manualPalette = firstComparisonId("palette", (STATE.image_strategy && STATE.image_strategy.palette) || (strategyCands[0] && strategyCands[0].palette));
-        var renderingWrap = el("label", "image-strategy-select-wrap");
-        renderingWrap.appendChild(el("span", "image-strategy-select-label", t("image_strategy_rendering")));
-        var renderingSelect = comparisonSelect("rendering", manualRendering);
-        renderingWrap.appendChild(renderingSelect);
-        var paletteWrap = el("label", "image-strategy-select-wrap");
-        paletteWrap.appendChild(el("span", "image-strategy-select-label", t("image_strategy_palette")));
-        var paletteSelect = comparisonSelect("palette", manualPalette);
-        paletteWrap.appendChild(paletteSelect);
-        manualControls.appendChild(renderingWrap);
-        manualControls.appendChild(paletteWrap);
-        manualCard.appendChild(manualControls);
-        function selectManualImageStrategy() {
-            var rendering = renderingSelect.value;
-            var palette = paletteSelect.value;
-            STATE.image_strategy = {
-                name: t("image_strategy_manual"),
-                rendering: rendering,
-                palette: palette,
-                visual: comparisonLabel(comparisonItem("rendering", rendering), "rendering") || comparisonValueLabel("rendering", rendering),
-                color: t("image_strategy_color_follow"),
-                mood: t("image_strategy_manual_desc")
-            };
-            markStrategyCard(manualCard);
-            refreshImageStrategyPreview();
-        }
-        [renderingSelect, paletteSelect].forEach(function (select) {
-            select.addEventListener("click", function (e) { e.stopPropagation(); });
-            select.addEventListener("change", function () {
-                selectManualImageStrategy();
-            });
-        });
-        manualCard.addEventListener("click", selectManualImageStrategy);
-        strategyGrid.appendChild(manualCard);
-        strategySub.appendChild(strategyGrid);
-        var recommendedIds = selectedImageUsageIds(recValue("image_usage"));
-        if (!recommendedIds.length) recommendedIds = [defaultImageUsageId()];
-        var usageChipById = {};
-        function refreshUsageChips() {
-            Object.keys(usageChipById).forEach(function (id) {
-                usageChipById[id].classList.toggle("selected", STATE.image_usage.indexOf(id) >= 0);
-            });
-            var noImages = STATE.image_usage.indexOf("none") >= 0;
-            usageNote.style.display = noImages ? "none" : "block";
-            refreshAiControls();
-        }
-        function toggleImageUsage(id) {
-            var cur = STATE.image_usage.slice();
-            if (id === "none") {
-                cur = cur.indexOf("none") >= 0 ? [] : ["none"];
-            } else {
-                cur = cur.filter(function (item) { return item !== "none"; });
-                if (cur.indexOf(id) >= 0) cur = cur.filter(function (item) { return item !== id; });
-                else cur.push(id);
+    function renderProduction(host) {
+        var sec = section(host, "sec_production");
+        var outline = setting(sec, "outline_mode", "sec_outline_mode");
+        outline.className += " design-spec-depth-body";
+        function paintOutline() {
+            syncOutlineMode();
+            var forced = STATE.refine_spec;
+            var depthLocked = forced || recommendationFieldLocked("design_spec_depth");
+            var outlineLocked = recommendationFieldLocked("outline_mode") ||
+                (depthLocked && STATE.design_spec_depth === "complete");
+            outline.innerHTML = "";
+            choices(outline, CAT.outline_mode, STATE.outline_mode, function (value) {
+                STATE.outline_mode = value;
+                paintOutline();
+            }, outlineLocked);
+            if (STATE.outline_mode === "planned") {
+                selectField(outline, "design_spec_depth", CAT.design_spec_depth, null, depthLocked);
             }
-            STATE.image_usage = cur;
-            refreshUsageChips();
-        }
-        (CAT.image_usage || []).forEach(function (o) {
-            var label = optionLabel(o);
-            var desc = optionDesc(o);
-            if (desc) label += (LANG === "zh" || LANG === "ja" ? "：" : " — ") + desc;
-            var chip = el("div", "chip");
-            chip.appendChild(el("span", "chip-text", label));
-            if (recommendedIds.indexOf(o.id) >= 0) {
-                chip.classList.add("recommended");
-                chip.appendChild(el("span", "rec-badge", "★ " + t("recommended")));
+            if (outlineLocked || depthLocked) {
+                outline.appendChild(el("span", "toggle-desc", t(forced ? "design_spec_depth_locked" : "profile_locked")));
             }
-            chip.addEventListener("click", function () { toggleImageUsage(o.id); });
-            usageChipById[o.id] = chip;
-            usageChips.appendChild(chip);
+        }
+        var switches = setting(sec, "deliverables", "sec_proactive_execution");
+        ["proactive_speaker_notes", "proactive_custom_animations", "proactive_narration_audio"].forEach(function (key) {
+            var label = el("label", "toggle-row", t(key));
+            label.title = t(key + "_desc");
+            var input = el("input", "switch");
+            input.type = "checkbox";
+            input.name = key;
+            input.setAttribute("role", "switch");
+            input.checked = STATE[key];
+            input.disabled = recommendationFieldLocked(key);
+            input.addEventListener("change", function () { STATE[key] = input.checked; });
+            label.appendChild(input);
+            switches.appendChild(label);
         });
-        sec.appendChild(usageChips);
-        sec.appendChild(usageNote);
-        enumField(sub, CAT.image_ai_path, recOrFirst("image_ai_path", CAT.image_ai_path),
-            function () { return STATE.image_ai_path; }, function (v) { STATE.image_ai_path = v; });
-        sec.appendChild(sub);
-        sec.appendChild(strategySub);
-        if (strategyCands.length) selectImageStrategy(imageStrategySelectedIndex());
-        else selectManualImageStrategy();
-        refreshUsageChips();
-        host.appendChild(sec);
-    }
 
-    function renderMode(host) {
-        var sec = section("M", "sec_mode");
+        var advanced = drawer(sec, "workflow", "advanced_flow", false);
+        var refine = setting(advanced, "refine_spec", "sec_refine");
+        var refineHint = el("span", "toggle-desc");
         function refresh() {
-            setSectionNote(sec, STATE.generation_mode === "split" ? t("mode_split_desc") : t("mode_continuous_desc"));
+            paintOutline();
+            refineHint.textContent = t(STATE.refine_spec ? "refine_on_desc" : "refine_off_desc");
         }
-        enumField(sec, CAT.generation_mode, recOrFirst("generation_mode", CAT.generation_mode),
-            function () { return STATE.generation_mode; }, function (v) { STATE.generation_mode = v; refresh(); });
+        var blocked = completeOutlineBlocked();
+        selectField(refine, "refine_spec", [
+            {id: false, label: t("off_default")}, {id: true, label: t("on")}
+        ], refresh, blocked);
+        refine.appendChild(refineHint);
         refresh();
-        host.appendChild(sec);
     }
-
-    function renderRefine(host) {
-        var sec = section("R", "sec_refine");
-        var opts = [{ id: "off", label: t("off_default") }, { id: "on", label: t("on") }];
-        function refresh() {
-            setSectionNote(sec, STATE.refine_spec ? t("refine_on_desc") : t("refine_off_desc"));
-        }
-        enumField(sec, opts, STATE.refine_spec ? "on" : "off",
-            function () { return STATE.refine_spec ? "on" : "off"; },
-            function (v) { STATE.refine_spec = (v === "on"); refresh(); });
-        refresh();
-        host.appendChild(sec);
-    }
-
-    // Stage of the staged confirm flow:
-    // 1 = direction anchors, 2 = design system, 3 = images/execution,
-    // "all" = legacy single-pass (recommendations.json carried no stage).
-    var STAGE = 1;
 
     function stageNumber(data) {
-        var raw = data && data.stage != null ? data.stage : (data && data.tier);
+        var raw = data && data.stage;
         raw = String(raw == null ? "" : raw).toLowerCase();
-        if (raw === "1" || raw === "stage1" || raw === "tier1") return 1;
-        if (raw === "2" || raw === "stage2" || raw === "tier2") return 2;
-        if (raw === "3" || raw === "stage3" || raw === "tier3") return 3;
-        return "all";
+        if (raw === "stage1") return 1;
+        if (raw === "stage2") return 2;
+        return 0;
     }
 
     function stageTitle(stage) {
         if (stage === 1) return t("stage_anchors");
-        if (stage === 2) return t("stage_design");
-        if (stage === 3) return t("stage_images");
+        if (stage === 2) return t("stage_final_plan");
         return t("page_title");
     }
 
     function renderForStage(stage) {
         var host = document.getElementById("sections");
         host.innerHTML = "";
-        _secCounter = 0;
         var heading = document.querySelector("#topbar .topbar-titles h1");
         if (heading) heading.textContent = stageTitle(stage);
-        // Detach the previous preview's repaint closures before the sections
-        // re-render: color/typography auto-select would otherwise call them and
-        // write to now-detached nodes until renderStylePreview remounts them.
-        refreshStylePreview = function () {};
-        refreshDirectionPreview = function () {};
-        refreshImageStrategyPreview = function () {};
-        refreshBodySizeHint = function () {};
-        refreshSizeInputs = function () {};
-        var previewHost = document.getElementById("topbar-preview");
-        if (previewHost) previewHost.innerHTML = "";
+        document.getElementById("stage-progress").textContent = stage + " / 2";
+        document.getElementById("topbar-hint").textContent =
+            t(stage === 1 ? "stage1_current_value_hint" : "topbar_hint");
+        clearStatus();
         if (stage === 1) {
-            if (previewHost) renderDirectionPreview(previewHost);
-            // Direction anchors — Stage 2 is re-derived from these.
-            // Delivery purpose rides inside renderAudience (§c key info).
             renderCanvas(host);
-            renderAudience(host);
-            renderStyle(host);
-        } else if (stage === 2) {
-            if (previewHost) renderStylePreview(previewHost);
-            renderPages(host);
-            // Group the three sections reflected by the fixed preview strip.
-            var styleGroup = el("div", "style-group");
-            renderColor(styleGroup);
-            renderIcons(styleGroup);
-            renderTypography(styleGroup);
-            host.appendChild(styleGroup);
-        } else if (stage === 3) {
-            if (previewHost) renderImageStrategyPreview(previewHost);
-            renderImages(host);
-            renderMode(host);
-            renderRefine(host);
+            renderCommunication(host);
+            renderTemplateSelection(host);
         } else {
-            // Legacy single-pass: show every section on one page.
-            if (previewHost) renderStylePreview(previewHost);
-            renderCanvas(host);
-            renderAudience(host);
-            renderStyle(host);
-            renderPages(host);
-            var legacyStyleGroup = el("div", "style-group");
-            renderColor(legacyStyleGroup);
-            renderIcons(legacyStyleGroup);
-            renderTypography(legacyStyleGroup);
-            host.appendChild(legacyStyleGroup);
-            renderImages(host);
-            renderMode(host);
-            renderRefine(host);
+            renderCommon(host);
+            renderVisual(host);
+            renderProduction(host);
         }
         updateActionBar(stage);
     }
@@ -1965,82 +2681,53 @@
     function updateActionBar(stage) {
         var btn = document.getElementById("btn-confirm");
         btn.disabled = false;
-        // Stage 1/2 advance; Stage 3 / single-pass confirm.
-        btn.textContent = (stage === 1 || stage === 2) ? t("btn_next") : t("btn_confirm");
+        if (stage === 1) btn.textContent = t("btn_confirm_contract");
+        else if (stage === 2) btn.textContent = t("btn_confirm_final_plan");
+        else btn.textContent = t("btn_confirm");
     }
 
-    // ---- state init (once) ----------------------------------------------
-    function firstId(list) {
-        if (!list || !list.length) return undefined;
-        if (list[0].items) return (list[0].items[0] || {}).id;
-        return list[0].id;
-    }
-    function pick(field, catList) {
-        return recOrFirst(field, catList);
-    }
-
-    function initStage1State() {
-        STATE.canvas = pick("canvas", CAT.canvas);
-        STATE.audience = (REC.audience && REC.audience.value) || "";
-        STATE.content_divergence = (REC.content_divergence && REC.content_divergence.value) || "";  // free text; blank = balanced default
-        STATE.mode = pick("mode", CAT.modes);
-        STATE.visual_style = pick("visual_style", CAT.visual_styles);
-        // Delivery purpose drives the PPT body px baseline; default balanced
-        // (not the catalog-first id) when the Strategist did not recommend one.
-        STATE.delivery_purpose = recId("delivery_purpose") || "balanced";
-    }
-
-    // Stage-2 fields are (re-)read from the recommendations. At boot they come from
-    // whatever recommendations.json carried; after a stage-1 confirm enterStage()
-    // calls this again with the re-derived candidates. Stage-1 STATE is preserved
-    // across the single-session transition — this never resets the anchors.
     function initStage2State() {
-        STATE.page_count = (REC.page_count && REC.page_count.value != null) ? String(REC.page_count.value) : (STATE.page_count || "");
-
-        var cc = (REC.color && REC.color.candidates) || [];
-        var csel = (REC.color && REC.color.selected) || 0;
-        var c0 = cc[Math.min(csel, Math.max(cc.length - 1, 0))] || {};
-        STATE.color = { name: c0.name || "", palette: Object.assign({}, normPalette(c0)) };
-
-        STATE.icons = pick("icons", CAT.icons);
-
-        var tc = (REC.typography && REC.typography.candidates) || [];
-        var tsel = (REC.typography && REC.typography.selected) || 0;
-        var t0 = normTypography(tc[Math.min(tsel, Math.max(tc.length - 1, 0))] || {});
-        STATE.typography = {
-            name: t0.name || "",
-            heading: t0.heading || {},
-            body: t0.body || {},
-            body_size: t0.body_size || typographyBodySize(REC.typography),
-            sizes: Object.assign({}, t0.sizes || {})
-        };
-        STATE.formula_policy = pick("formula_policy", CAT.formula_policy);
-
-        // Guarantee a body baseline even when a candidate omitted body_size, on
-        // any canvas (PPT → px default by purpose, non-PPT → px from canvas height),
-        // so role sizes never derive from an empty anchor.
-        if (STATE.typography && !STATE.typography.body_size) {
-            STATE.typography.body_size = defaultBodySizeForCanvas(STATE.canvas, STATE.delivery_purpose);
-        }
-    }
-
-    function initStage3State() {
-        var rawImageUsage = recValue("image_usage");
-        STATE.image_usage = selectedImageUsageIds(rawImageUsage);
-        if (!STATE.image_usage.length) {
-            STATE.image_usage = [defaultImageUsageId()];
-        }
-        STATE.image_notes = imageUsageNotesRecommendation(rawImageUsage);
-        STATE.image_ai_path = pick("image_ai_path", CAT.image_ai_path);
-
-        STATE.generation_mode = pick("generation_mode", CAT.generation_mode);
-        STATE.refine_spec = !!((REC.refine_spec && REC.refine_spec.value) || (REC.recommend && REC.recommend.refine_spec));
-    }
-
-    function initState() {
         initStage1State();
-        initStage2State();
-        initStage3State();
+        if (REC.template_application) STATE.template_application = REC.template_application.value;
+        STATE.delivery_purpose = recValue("delivery_purpose") || "unrestricted";
+        STATE.page_count = recValue("page_count") || "unrestricted";
+        STATE.custom_requirements = recValue("custom_requirements") || "";
+        STATE.image_usage = normalizeRecIds("image_usage", recValue("image_usage") || "unrestricted");
+        STATE.image_notes = recValue("image_notes") || "";
+        applyDesignDirection(selectedDesignDirectionIndex());
+        if (ACTIVE_DIRECTION !== "unrestricted") return;
+        VISUAL_FIELDS.forEach(function (key) {
+            if (visualFieldLocked(key)) return;
+            var value = recValue(key);
+            if (!value || value === "unrestricted") return;
+            STATE[key] = JSON.parse(JSON.stringify(value));
+            VISUAL_EDITS.add(key);
+            if (!STYLE_FIELDS.includes(key)) EDITORS.add(key);
+            if (key === "mode" || key === "visual_style") {
+                var behavior = recValue(key + "_behavior");
+                if (behavior) STATE[key + "_behavior"] = behavior;
+            }
+            if (key === "typography") {
+                STATE.typography = normTypography(STATE.typography);
+                TYPOGRAPHY_SIZE_OVERRIDES.body = !!STATE.typography.body_size;
+                SIZE_ROLES.forEach(function (role) {
+                    TYPOGRAPHY_SIZE_OVERRIDES[role] = !!(value.sizes && value.sizes[role]);
+                });
+                syncUnpinnedTypographySizes(false);
+            }
+        });
+    }
+
+    function initProductionState() {
+        STATE.image_ai_path = normalizeRecId("image_ai_path", recValue("image_ai_path")) || "auto";
+        STATE.proactive_speaker_notes = booleanRecommendation("proactive_speaker_notes", true);
+        STATE.proactive_custom_animations = booleanRecommendation("proactive_custom_animations", true);
+        STATE.proactive_narration_audio = booleanRecommendation("proactive_narration_audio", false);
+
+        STATE.refine_spec = booleanRecommendation("refine_spec", !!(REC.recommend && REC.recommend.refine_spec));
+        STATE.outline_mode = recValue("outline_mode") || "unrestricted";
+        STATE.design_spec_depth = recValue("design_spec_depth") || "brief";
+        syncOutlineMode();
     }
 
     // ---- confirm + close -------------------------------------------------
@@ -2051,114 +2738,189 @@
         ov.style.display = "flex";
     }
 
-    // ---- staged submit + re-derive transitions --------------------------
+    // ---- staged submit + next-stage transitions -------------------------
     function stage1Payload() {
-        var payload = {
-            stage: "stage1",
-            canvas: STATE.canvas,
-            audience: STATE.audience,
-            content_divergence: STATE.content_divergence,
-            mode: STATE.mode,
-            visual_style: STATE.visual_style
+        var payload = Object.assign({}, STATE);
+        payload.reference_doc = payload.reference_doc.trim();
+        payload.primary_language = payload.primary_language.trim();
+        payload.stage = "stage1";
+        payload.options_sha256 = TEMPLATE_OPTIONS.options_sha256;
+        payload.template_selection = {
+            mode: TEMPLATE_MODE,
+            selection_keys: TEMPLATE_MODE === "templates"
+                ? TEMPLATE_SELECTED_KEYS.slice() : []
         };
-        // Delivery purpose is PPT-only and rendered only on PPT canvases (§c).
-        if (isPptCanvas(STATE.canvas)) payload.delivery_purpose = STATE.delivery_purpose;
         return payload;
     }
 
-    function stage2Payload() {
-        var payload = {
-            stage: "stage2",
-            canvas: STATE.canvas,
-            audience: STATE.audience,
-            content_divergence: STATE.content_divergence,
-            mode: STATE.mode,
-            visual_style: STATE.visual_style,
-            page_count: STATE.page_count,
-            color: STATE.color,
-            icons: STATE.icons,
-            typography: STATE.typography,
-            formula_policy: STATE.formula_policy
-        };
-        if (isPptCanvas(STATE.canvas)) payload.delivery_purpose = STATE.delivery_purpose;
-        normalizeTypographyForSubmit(payload);
-        return payload;
-    }
-
-    function submitStage(payload, nextStage) {
-        var btn = document.getElementById("btn-confirm");
-        btn.disabled = true;
-        fetch("/api/confirm", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        }).then(function (r) {
-            if (!r.ok) throw new Error("stage submit failed");
-            showDeriving();
-            pollForStage(nextStage);
-        }).catch(function () {
-            btn.disabled = false;
-            document.getElementById("confirm-status").textContent = t("error_retry");
+    function normalizeCreativePayload(payload) {
+        ["mode", "visual_style"].forEach(function (field) {
+            var behavior = field + "_behavior";
+            if (payload[field] !== "custom") delete payload[behavior];
+            else if (payload[behavior]) payload[behavior] = payload[behavior].trim();
         });
+        var imageStrategy = payload.image_strategy;
+        if (imageStrategy && imageStrategy.rendering === "custom") {
+            imageStrategy.behavior = (imageStrategy.behavior || imageStrategy.custom || "").trim();
+            delete imageStrategy.custom;
+        } else if (imageStrategy) {
+            delete imageStrategy.behavior;
+            delete imageStrategy.custom;
+        }
+        delete payload.image_strategy_custom;
+        return payload;
     }
 
-    function submitStage1() { submitStage(stage1Payload(), 2); }
+    function validationMessage(payload) {
+        if (payload.page_count !== "unrestricted") {
+            var range = /^([1-9][0-9]*)(?:-([1-9][0-9]*))?$/.exec(payload.page_count);
+            if (!range || (range[2] && Number(range[1]) > Number(range[2]))) return "pages_required";
+        }
+        if (!payload.image_usage.length) return "image_usage_required";
+        if (payload.image_usage.length > 1 && payload.image_usage.some(exclusiveSource)) {
+            return "image_usage_none_exclusive";
+        }
+        if (!visualFieldFree("color")) {
+            var color = payload.color || {};
+            var palette = normPalette(color);
+            if (!String(color.custom || "").trim() &&
+                    !PALETTE_ROLES.every(function (role) { return normHex(palette[role]); })) return "color_required";
+        }
+        if (!visualFieldFree("typography")) {
+            var typ = payload.typography;
+            if (!typ || !typographyFamiliesComplete(typ) || !(Number(typ.body_size) > 0) ||
+                !SIZE_ROLES.every(function (role) { return Number(typ.sizes[role]) > 0; })) return "font_required";
+        }
+        if (!visualFieldFree("icons") && !payload.icons) return "icons_required";
+        if (STYLE_FIELDS.some(function (key) {
+            if (!payload[key]) return false;
+            if (key === "image_strategy") {
+                return payload[key].rendering === "custom" && !String(payload[key].behavior || "").trim();
+            }
+            return payload[key] === "custom" && !String(payload[key + "_behavior"] || "").trim();
+        })) return "custom_behavior_required";
+        return "";
+    }
 
-    function submitStage2() { submitStage(stage2Payload(), 3); }
+    function templateSelectionValid() {
+        var valid = TEMPLATE_MODE === "free_design" ||
+            (TEMPLATE_MODE === "templates" && TEMPLATE_SELECTED_KEYS.length > 0);
+        if (!valid) {
+            document.getElementById("confirm-status").textContent =
+                t("template_selection_required");
+            return false;
+        }
+        if (TEMPLATE_MODE === "templates") {
+            var seenKinds = Object.create(null);
+            for (var i = 0; i < TEMPLATE_SELECTED_KEYS.length; i += 1) {
+                var candidate = templateCandidateByKey(TEMPLATE_SELECTED_KEYS[i]);
+                if (!candidate) continue;
+                if (seenKinds[candidate.kind]) {
+                    document.getElementById("confirm-status").textContent =
+                        t("template_selection_conflict");
+                    return false;
+                }
+                seenKinds[candidate.kind] = true;
+            }
+        }
+        return true;
+    }
 
     function showDeriving() {
         document.getElementById("sections").style.display = "none";
         document.getElementById("actionbar").style.display = "none";
         var l = document.getElementById("loading");
+        l.setAttribute("data-i18n", "deriving");
         l.textContent = t("deriving");
         l.style.display = "block";
     }
 
-    // Poll the recommendations endpoint (no-store) until the AI overwrites it with
-    // the next re-derived stage, then render it in the same session.
+    // Poll session state first. It is derived from recommendation stage files
+    // and result.json, so a recovered server can tell the existing page exactly when
+    // the next stage is ready.
     function pollForStage(nextStage) {
-        fetch("/api/recommendations", { cache: "no-store" })
-            .then(function (r) { if (!r.ok) throw new Error("poll failed"); return r.json(); })
-            .then(function (data) {
-                if (data && stageNumber(data) === nextStage) { enterStage(data, nextStage); }
-                else { setTimeout(function () { pollForStage(nextStage); }, 1200); }
+        fetchJson("/api/session", "session")
+            .then(function (session) {
+                var readyStage = Number(session && session.recommendation_stage_number || 0);
+                if (readyStage < nextStage || session.status !== "ready_user") {
+                    setTimeout(function () { pollForStage(nextStage); }, 1200);
+                    return null;
+                }
+                return fetchJson("/api/recommendations", "recommendations").then(function (data) {
+                    var serverStage = stageNumber(data);
+                    if (data && typeof serverStage === "number" && serverStage >= nextStage) {
+                        applyServerLanguage(data);
+                        enterStage(data, serverStage);
+                    }
+                    else { setTimeout(function () { pollForStage(nextStage); }, 1200); }
+                    return null;
+                });
             }).catch(function (err) {
                 var l = document.getElementById("loading");
-                if (l) l.textContent = t("load_error") + " " + (err && err.message ? err.message : "");
+                if (l) l.textContent = t("connection_lost") + " " + (err && err.message ? err.message : "");
                 setTimeout(function () { pollForStage(nextStage); }, 1500);
             });
     }
 
     function enterStage(data, stage) {
         REC = data;
-        if (stage === 2) initStage2State();
-        if (stage === 3) initStage3State();
+        if (stage === 1) initStage1State();
+        if (stage === 2) {
+            initStage2State();
+            initProductionState();
+        }
         STAGE = stage;
         document.getElementById("loading").style.display = "none";
         document.getElementById("sections").style.display = "block";
         document.getElementById("actionbar").style.display = "flex";
         document.getElementById("confirm-status").textContent = "";
         renderForStage(stage);
+        if (window.scrollTo) window.scrollTo(0, 0);
+    }
+
+    function finalPayload() {
+        syncOutlineMode();
+        var payload = JSON.parse(JSON.stringify(STATE));
+        payload.stage = "final";
+        payload.selection_sha256 = REC.selection_sha256;
+        payload.custom_requirements = payload.custom_requirements.trim();
+        payload.page_count = payload.page_count.trim();
+        payload.reference_doc = payload.reference_doc.trim();
+        if (!payload.image_notes.trim() || payload.image_usage.includes("none")) delete payload.image_notes;
+        if (!payload.image_usage.includes("ai") && !payload.image_usage.includes("unrestricted")) {
+            delete payload.image_ai_path;
+        }
+        normalizeTypographyForSubmit(payload);
+        restoreVisualLocks(payload);
+        if (designDirectionCandidates().length) payload.design_directions = { selected: ACTIVE_DIRECTION };
+        payload.design_direction_mode = ACTIVE_DIRECTION === "unrestricted" ? "unrestricted" : "direction";
+        payload.restricted_fields = [];
+        payload.unrestricted_fields = [];
+        VISUAL_FIELDS.forEach(function (field) {
+            if (visualFieldFree(field)) {
+                payload.unrestricted_fields.push(field);
+                delete payload[field];
+            } else {
+                payload.restricted_fields.push(field);
+            }
+        });
+        ["page_count", "image_usage", "delivery_purpose"].forEach(function (key) {
+            var value = key === "image_usage" ? payload[key][0] : payload[key];
+            if (value === "unrestricted") payload.unrestricted_fields.push(key);
+            else payload.restricted_fields.push(key);
+        });
+        if (payload.custom_requirements) payload.restricted_fields.push("custom_requirements");
+        return normalizeCreativePayload(payload);
     }
 
     function confirm() {
         var btn = document.getElementById("btn-confirm");
-        var payload = JSON.parse(JSON.stringify(STATE));
-        normalizeTypographyForSubmit(payload);
-        payload.stage = "final";
-        payload.image_usage = selectedImageUsageIds(payload.image_usage);
-        if (!payload.image_usage.length) {
-            document.getElementById("confirm-status").textContent = t("image_usage_required");
+        if (btn.disabled || (STAGE === 1 && !templateSelectionValid())) return;
+        var payload = STAGE === 1 ? stage1Payload() : finalPayload();
+        var message = STAGE === 2 && validationMessage(payload);
+        if (message) {
+            document.getElementById("confirm-status").textContent = t(message);
             return;
-        }
-        if (payload.image_usage.indexOf("none") >= 0 && payload.image_usage.length > 1) {
-            document.getElementById("confirm-status").textContent = t("image_usage_none_exclusive");
-            return;
-        }
-        if (!String(payload.image_notes || "").trim()) delete payload.image_notes;
-        if (!needsGeneratedImagesForUsage(payload.image_usage)) {
-            delete payload.image_ai_path;
-            delete payload.image_strategy;
         }
         btn.disabled = true;
         fetch("/api/confirm", {
@@ -2166,7 +2928,12 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
         }).then(function (r) {
-            if (!r.ok) throw new Error("confirm failed");
+            if (!r.ok) return r.json().then(function (data) { throw new Error(data.error); });
+            if (payload.stage === "stage1") {
+                showDeriving();
+                pollForStage(2);
+                return;
+            }
             showConfirmedOverlay();
             fetch("/api/shutdown", {
                 method: "POST",
@@ -2174,9 +2941,9 @@
                 body: JSON.stringify({ reason: "confirmed" })
             }).catch(function () { /* server already gone — fine */ });
             setTimeout(function () { try { window.close(); } catch (e) { /* ignore */ } }, 400);
-        }).catch(function () {
+        }).catch(function (err) {
             btn.disabled = false;
-            document.getElementById("confirm-status").textContent = t("error_retry");
+            document.getElementById("confirm-status").textContent = t("error_retry") + " · " + err.message;
         });
     }
 
@@ -2188,22 +2955,69 @@
         e.textContent = msg;
     }
 
+    function fetchJson(url, label) {
+        return fetch(url, { cache: "no-store" }).then(function (r) {
+            return r.text().then(function (text) {
+                var data = null;
+                if (text) {
+                    try { data = JSON.parse(text); }
+                    catch (e) {
+                        if (r.ok) throw new Error((label || url) + ": invalid JSON");
+                    }
+                }
+                if (!r.ok) {
+                    var serverMsg = data && data.error ? data.error : (text || r.statusText || r.status);
+                    throw new Error((label || url) + ": " + serverMsg);
+                }
+                return data || {};
+            });
+        });
+    }
+
     function loadCatalogs() {
-        return fetch("/api/catalogs")
-            .then(function (r) { if (r.ok) return r.json(); throw new Error("no api"); })
-            .catch(function () { return fetch("/static/catalogs.json").then(function (r) { return r.json(); }); });
+        return fetchJson("/api/catalogs", "catalogs")
+            .catch(function () { return fetchJson("/static/catalogs.json", "static catalogs"); });
     }
 
-    function loadIconPreviews() {
-        return fetch("/api/icon-previews")
-            .then(function (r) { if (r.ok) return r.json(); throw new Error("no icon preview api"); })
-            .catch(function () { return {}; });
+    function applyServerLanguage(data) {
+        var requested = data && data.lang;
+        if (requested !== "zh" && requested !== "en" && requested !== "ja" &&
+                requested !== "zh-TW") return;
+        var hasStored = false;
+        try { hasStored = ["zh", "en", "ja", "zh-TW"].indexOf(window.localStorage.getItem("ppt_lang")) >= 0; } catch (e) { /* ignore */ }
+        if (hasStored) return;
+        LANG = requested;
+        applyStaticTranslations();
+        var toggleBtn = document.getElementById("btn-lang-toggle");
+        if (toggleBtn) refreshLangToggle(toggleBtn);
     }
 
-    function loadAiImageComparison() {
-        return fetch("/api/ai-image-comparison")
-            .then(function (r) { if (r.ok) return r.json(); throw new Error("no ai image comparison api"); })
-            .catch(function () { return {}; });
+    function loadStrategistUi(session) {
+        if (session.status === "waiting_agent" && session.result_stage === "stage1") {
+            showDeriving();
+            return loadCatalogs().then(function (catalogs) {
+                CAT = catalogs;
+                pollForStage(2);
+            });
+        }
+        return Promise.all([
+            loadCatalogs(),
+            fetchJson("/api/recommendations", "recommendations")
+        ]).then(function (res) {
+            CAT = res[0];
+            REC = res[1];
+            applyServerLanguage(REC);
+            var activeStage = stageNumber(REC);
+            if (activeStage === 1) {
+                if (!REC.template_options || typeof REC.template_options !== "object" ||
+                        Array.isArray(REC.template_options)) {
+                    throw new Error("Stage 1 recommendations must include template_options");
+                }
+                initTemplateOptions(REC.template_options);
+            }
+            enterStage(REC, activeStage);
+            return REC;
+        });
     }
 
     function boot() {
@@ -2222,13 +3036,16 @@
         var chooseLang = function (v) {
             setMenuOpen(false);
             toggleBtn.focus();
-            if (v !== "ja" && v !== "en" && v !== "zh") return;
+            if (v !== "ja" && v !== "en" && v !== "zh" && v !== "zh-TW") return;
+            try { window.localStorage.setItem("ppt_lang", v); } catch (e2) { /* ignore */ }
             if (v === LANG) return;
             LANG = v;
-            try { window.localStorage.setItem("ppt_lang", LANG); } catch (e2) { /* ignore */ }
             applyStaticTranslations();
             refreshLangToggle(toggleBtn);
-            if (REC && CAT) renderAll();   // STATE persists → selections preserved
+            document.getElementById("confirm-status").textContent = "";
+            if (REC && CAT) {
+                renderAll();   // STATE persists → selections preserved
+            }
         };
         toggleBtn.addEventListener("click", function (e) {
             e.stopPropagation();
@@ -2282,39 +3099,23 @@
         document.addEventListener("click", function () {
             if (!langMenu.hidden) setMenuOpen(false);
         });
-        document.getElementById("btn-confirm").addEventListener("click", function () {
-            if (STAGE === 1) submitStage1();
-            else if (STAGE === 2) submitStage2();
-            else confirm();
-        });
+        document.getElementById("btn-confirm").addEventListener("click", confirm);
 
-        Promise.all([
-            loadCatalogs(),
-            fetch("/api/recommendations").then(function (r) { if (!r.ok) throw new Error("load failed"); return r.json(); }),
-            loadIconPreviews(),
-            loadAiImageComparison()
-        ]).then(function (res) {
-            CAT = res[0];
-            REC = res[1];
-            ICON_PREVIEWS = res[2] || {};
-            AI_IMAGE_COMPARISON = res[3] || {};
-            if (REC.lang === "zh" || REC.lang === "en" || REC.lang === "ja") {
-                var hasStored = false;
-                try { hasStored = !!window.localStorage.getItem("ppt_lang"); } catch (e) { /* ignore */ }
-                if (!hasStored) { LANG = REC.lang; applyStaticTranslations(); refreshLangToggle(toggleBtn); }
+        // Session remains the first network read so completed runs can close
+        // cleanly. Active runs always load the current Strategist stage; Stage 1
+        // carries its template catalog inside the recommendation payload.
+        fetchJson("/api/session", "session").catch(function () {
+            return { phase: "strategist" };
+        }).then(function (session) {
+            if (session && session.status === "done") {
+                document.getElementById("loading").style.display = "none";
+                showConfirmedOverlay();
+                return null;
             }
-            initState();
-            // stage 1 / 2 / 3 from the recommendations; absent → legacy single-pass.
-            STAGE = stageNumber(REC);
-            document.getElementById("loading").style.display = "none";
-            document.getElementById("sections").style.display = "block";
-            document.getElementById("actionbar").style.display = "flex";
-            renderAll();
-            if (REC._already_confirmed) {
-                document.getElementById("confirm-status").textContent = t("already_confirmed");
-            }
-        }).catch(function () {
-            showError(t("load_error"));
+            return loadStrategistUi(session).catch(function (err) {
+                showError(t("load_error") + " " + (err && err.message ? err.message : ""));
+                return null;
+            });
         });
     }
 
