@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "16c74778-0221-4fe5-9257-f23bc23cca62",
+  "path": "knap",
+  "path_key": "knap",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/obsidianmd/obsidian-skills",
+    "subpath": "plugins/obsidian/skills/knap",
+    "branch": null,
+    "revision": "43d0e1faa2c671b07264cfd5e2406d6f5745eba5"
+  }
+}

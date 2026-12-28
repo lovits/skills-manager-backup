@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "c01e9d05-d5b0-46f0-bd4a-9f6965f861dd",
+  "path": "obsidian-markdown",
+  "path_key": "obsidian-markdown",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/obsidianmd/obsidian-skills",
+    "subpath": "plugins/obsidian/skills/obsidian-markdown",
+    "branch": null,
+    "revision": "43d0e1faa2c671b07264cfd5e2406d6f5745eba5"
+  }
+}

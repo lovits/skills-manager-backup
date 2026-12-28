@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "c5027a5b-8281-4237-9b1b-eb9d40f8a043",
+  "path": "obsidian-headless",
+  "path_key": "obsidian-headless",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/obsidianmd/obsidian-skills",
+    "subpath": "plugins/obsidian/skills/obsidian-headless",
+    "branch": null,
+    "revision": "43d0e1faa2c671b07264cfd5e2406d6f5745eba5"
+  }
+}
