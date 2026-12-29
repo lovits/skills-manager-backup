@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "e1f3167b-b32f-4a47-9621-91a4d7dfa590",
+  "path": "project-star-story",
+  "path_key": "project-star-story",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
