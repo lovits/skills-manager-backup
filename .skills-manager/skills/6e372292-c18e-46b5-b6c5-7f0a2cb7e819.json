@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "6e372292-c18e-46b5-b6c5-7f0a2cb7e819",
+  "path": "to-spec",
+  "path_key": "to-spec",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "mattpocock/skills",
+    "subpath": "skills/engineering/to-spec",
+    "branch": null,
+    "revision": "558baad362af1352fb24c7998d758ba15ed8d581"
+  }
+}

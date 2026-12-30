@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "4761d393-0672-4f84-be91-740bd8b7a344",
+  "path": "retro",
+  "path_key": "retro",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "mattpocock/skills",
+    "subpath": "skills/engineering/retro",
+    "branch": null,
+    "revision": "558baad362af1352fb24c7998d758ba15ed8d581"
+  }
+}
