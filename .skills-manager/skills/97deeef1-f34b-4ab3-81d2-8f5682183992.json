@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "97deeef1-f34b-4ab3-81d2-8f5682183992",
+  "path": "agent-reach",
+  "path_key": "agent-reach",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Panniantong/Agent-Reach",
+    "subpath": "agent_reach/skill",
+    "branch": null,
+    "revision": "6b0b283ef90c6078ba1e49d84bfd8b1b24b05722"
+  }
+}
