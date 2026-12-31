@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "40f8b11c-0e03-417f-8f39-1adc34807cda",
+  "path": "project-to-resume",
+  "path_key": "project-to-resume",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

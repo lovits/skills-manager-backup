@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目全景解析与简历撰稿"
+  short_description: "先分层读懂项目，结合已有经历选方向，逐条打磨独立的项目简历稿"
+  default_prompt: "用 $project-to-resume 全面解析这个项目，先给我多篇技术文章和阅读导航，再结合我的简历讨论方向，选定后只写独立项目稿。"
