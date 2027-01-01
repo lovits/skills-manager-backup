@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "06875d7b-437e-4f18-accb-89b0922ad8e9",
+  "path": "understand-diff",
+  "path_key": "understand-diff",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/KnowifyLab/Understand-Anything#multi-platform-installation",
+    "subpath": "understand-anything-plugin/skills/understand-diff",
+    "branch": null,
+    "revision": "c52a8315e7e6df3c56cac6313a3d3dd9cbd7900a"
+  }
+}

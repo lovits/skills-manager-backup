@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "09d35171-c717-4949-8a9d-a53a00958f1a",
+  "path": "understand",
+  "path_key": "understand",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/KnowifyLab/Understand-Anything#multi-platform-installation",
+    "subpath": "understand-anything-plugin/skills/understand",
+    "branch": null,
+    "revision": "c52a8315e7e6df3c56cac6313a3d3dd9cbd7900a"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "2b2f115d-a514-4765-bef4-9d9ea8a01c8d",
+  "path": "understand-publish",
+  "path_key": "understand-publish",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/KnowifyLab/Understand-Anything#multi-platform-installation",
+    "subpath": "understand-anything-plugin/skills/understand-publish",
+    "branch": null,
+    "revision": "c52a8315e7e6df3c56cac6313a3d3dd9cbd7900a"
+  }
+}

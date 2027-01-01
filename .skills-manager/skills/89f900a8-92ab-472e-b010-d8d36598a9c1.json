@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "89f900a8-92ab-472e-b010-d8d36598a9c1",
+  "path": "understand-domain",
+  "path_key": "understand-domain",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/KnowifyLab/Understand-Anything#multi-platform-installation",
+    "subpath": "understand-anything-plugin/skills/understand-domain",
+    "branch": null,
+    "revision": "c52a8315e7e6df3c56cac6313a3d3dd9cbd7900a"
+  }
+}

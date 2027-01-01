@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "241cdaaa-ebe9-4b7b-910d-0b3cb913edb1",
+  "path": "understand-onboard",
+  "path_key": "understand-onboard",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/KnowifyLab/Understand-Anything#multi-platform-installation",
+    "subpath": "understand-anything-plugin/skills/understand-onboard",
+    "branch": null,
+    "revision": "c52a8315e7e6df3c56cac6313a3d3dd9cbd7900a"
+  }
+}
